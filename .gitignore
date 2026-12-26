@@ -1,0 +1,31 @@
+# Gradle / build outputs
+.gradle/
+build/
+app/build/
+desktopApp/build/
+*.apk
+*.aab
+*.dex
+*.class
+
+# Kotlin
+.kotlin/
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+
+# Logs
+*.log
+hs_err_pid*.log
+replay_pid*.log
+
+# Local scratch / artifacts (screenshots, dumps, temp DBs)
+artifacts/
+.workbuddy/
+
+# Signing / secrets
+*.jks
+*.keystore
+local.properties

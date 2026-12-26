@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- timeline rail -->
+    <path
+        android:pathData="M30,26 L30,82"
+        android:strokeColor="#C9C1B6"
+        android:strokeWidth="2.6"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M30,39 m-2.4,0 a2.4,2.4 0,1 1,4.8 0 a2.4,2.4 0,1 1,-4.8 0"
+        android:fillColor="#F3B63F" />
+    <!-- work clip -->
+    <path
+        android:pathData="M40,26 h26 a8,8 0,0 1,8 8 v4 a8,8 0,0 1,-8 8 h-26 a8,8 0,0 1,-8 -8 v-4 a8,8 0,0 1,8 -8 z"
+        android:fillColor="#D9E7FB" />
+    <!-- meal clip -->
+    <path
+        android:pathData="M40,50 h18 a7,7 0,0 1,7 7 v2 a7,7 0,0 1,-7 7 h-18 a7,7 0,0 1,-7 -7 v-2 a7,7 0,0 1,7 -7 z"
+        android:fillColor="#DDF1D5" />
+    <!-- sleep clip -->
+    <path
+        android:pathData="M40,70 h30 a7,7 0,0 1,7 7 v0 a7,7 0,0 1,-7 7 h-30 a7,7 0,0 1,-7 -7 v0 a7,7 0,0 1,7 -7 z"
+        android:fillColor="#DED7F8" />
+    <path
+        android:pathData="M49,35 h10"
+        android:strokeColor="#355F9C"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M49,58 h7"
+        android:strokeColor="#47783C"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M49,77 h12"
+        android:strokeColor="#4D3A9A"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round" />
+</vector>
