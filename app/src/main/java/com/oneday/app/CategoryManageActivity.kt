@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -46,6 +47,16 @@ class CategoryManageActivity : ComponentActivity() {
                     },
                     onReorderCategories = { ids ->
                         lifecycleScope.launch { store.reorderEventTypes(ids) }
+                    },
+                    onResetDefaultColors = {
+                        lifecycleScope.launch {
+                            val changed = store.resetDefaultEventColors()
+                            Toast.makeText(
+                                this@CategoryManageActivity,
+                                if (changed > 0) "已恢复 $changed 项默认配色" else "已是默认配色",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
                     },
                 )
             }

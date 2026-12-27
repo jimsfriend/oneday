@@ -252,4 +252,7 @@ interface TimelineStore {
 
     /** Soft-deletes a category from future selection; historical clips keep their name/colour. */
     suspend fun hideEventType(id: String): Boolean
+
+    /** Restores built-in categories' default colours by stable id. Returns the number changed. */
+    suspend fun resetDefaultEventColors(): Int = 0
 }

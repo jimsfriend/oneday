@@ -127,6 +127,7 @@ import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
 import com.oneday.app.domain.ClipSaveEntry
 import com.oneday.app.domain.ClipSaveRequest
+import com.oneday.app.domain.DEFAULT_EVENTS
 import com.oneday.app.domain.EventType
 import com.oneday.app.domain.EVENT_FAMILIES
 import com.oneday.app.domain.MIN_SEGMENT_DURATION_MS
@@ -1960,8 +1961,17 @@ fun CategoryManageScreen(
     onSaveCategory: (EventType) -> Unit,
     onDeleteCategory: (String) -> Unit,
     onReorderCategories: (List<String>) -> Unit = {},
+    onResetDefaultColors: () -> Unit = {},
 ) {
     var ordered by remember { mutableStateOf(events.selectableEvents().sortedBy { it.sortOrder }) }
+    var confirmResetColors by remember { mutableStateOf(false) }
+    val defaultColors = remember { DEFAULT_EVENTS.associateBy { it.id } }
+    val changedBuiltinCount = remember(events) {
+        events.count { event ->
+            val def = defaultColors[event.id]
+            def != null && def.id != PENDING_EVENT_ID && event.colorArgb != def.colorArgb
+        }
+    }
     var draggingId by remember { mutableStateOf<String?>(null) }
     var dragActive by remember { mutableStateOf(false) }
     LaunchedEffect(events) {
@@ -2007,6 +2017,16 @@ fun CategoryManageScreen(
                     fontSize = 19.sp,
                     fontWeight = FontWeight.ExtraBold,
                     modifier = Modifier.weight(1f),
+                )
+                AuxButton(
+                    text = "恢复默认配色",
+                    tone = AuxButtonTone.Soft,
+                    height = 40.dp,
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    onClick = {
+                        if (changedBuiltinCount == 0) onResetDefaultColors()
+                        else confirmResetColors = true
+                    },
                 )
             }
             Box(Modifier.fillMaxWidth().height(0.5.dp).background(OneDayColors.Border))
@@ -2173,6 +2193,49 @@ fun CategoryManageScreen(
                 Spacer(Modifier.height(20.dp))
             }
         }
+    }
+
+    if (confirmResetColors) {
+        AlertDialog(
+            onDismissRequest = { confirmResetColors = false },
+            containerColor = OneDayColors.Sheet,
+            shape = RoundedCornerShape(10.dp),
+            title = {
+                Text(
+                    text = "恢复默认配色",
+                    color = OneDayColors.Ink,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+            },
+            text = {
+                Text(
+                    text = "将把 $changedBuiltinCount 项内建分类的颜色恢复为默认配色，名称、排序与自定义分类不变；历史记录的颜色会同步更新。",
+                    color = OneDayColors.InkSoft,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp,
+                )
+            },
+            confirmButton = {
+                AuxButton(
+                    text = "恢复",
+                    tone = AuxButtonTone.Primary,
+                    onClick = {
+                        confirmResetColors = false
+                        onResetDefaultColors()
+                    },
+                    contentPadding = PaddingValues(horizontal = 18.dp),
+                )
+            },
+            dismissButton = {
+                AuxButton(
+                    text = "取消",
+                    tone = AuxButtonTone.Soft,
+                    onClick = { confirmResetColors = false },
+                    contentPadding = PaddingValues(horizontal = 18.dp),
+                )
+            },
+        )
     }
 
     val pendingDelete = confirmDelete

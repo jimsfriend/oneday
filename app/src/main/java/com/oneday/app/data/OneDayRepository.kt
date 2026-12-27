@@ -788,6 +788,20 @@ class OneDayRepository(private val db: OneDayDatabase) : TimelineStore {
         true
     }
 
+    /** Restores built-in colours by stable id only; names, order, hidden state and custom categories stay as-is. */
+    override suspend fun resetDefaultEventColors(): Int = db.withTransaction {
+        var changed = 0
+        for (def in DEFAULT_EVENTS) {
+            if (def.id == PENDING_EVENT_ID) continue
+            val entity = dao.getEventTypeById(def.id) ?: continue
+            if (entity.colorArgb != def.colorArgb) {
+                dao.updateEventType(entity.copy(colorArgb = def.colorArgb))
+                changed++
+            }
+        }
+        changed
+    }
+
     /**
      * Materializes a virtual gap: inserts exactly one closed segment for [startMillis, endMillis],
      * leaving the rest of the day virtual. Rejects overlaps with any stored segment.
