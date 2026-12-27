@@ -34,6 +34,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.HorizontalRule
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.automirrored.outlined.MergeType
@@ -107,6 +108,7 @@ fun TodayRoute(
     onOpenStats: () -> Unit = {},
     onOpenCalendar: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
+    onOpenExport: () -> Unit = {},
     onExport: () -> Unit = {},
     onOpenCategoryManager: () -> Unit = {},
 ) {
@@ -269,6 +271,7 @@ fun TodayRoute(
                     onOpenStats = onOpenStats,
                     onOpenCalendar = onOpenCalendar,
                     onOpenSettings = onOpenSettings,
+                    onOpenExport = onOpenExport,
                     onExport = onExport,
                 )
             }
@@ -477,6 +480,7 @@ private fun TodayHeader(
     onOpenStats: () -> Unit,
     onOpenCalendar: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenExport: () -> Unit,
     onExport: () -> Unit,
 ) {
     var moreExpanded by remember { mutableStateOf(false) }
@@ -545,6 +549,11 @@ private fun TodayHeader(
                     text = { Text("设置") },
                     leadingIcon = { Icon(Icons.Outlined.Settings, contentDescription = null) },
                     onClick = { moreExpanded = false; onOpenSettings() },
+                )
+                DropdownMenuItem(
+                    text = { Text("导出 PDF") },
+                    leadingIcon = { Icon(Icons.Outlined.FileDownload, contentDescription = null) },
+                    onClick = { moreExpanded = false; onOpenExport() },
                 )
                 DropdownMenuItem(
                     text = { Text("分享") },

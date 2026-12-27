@@ -29,8 +29,12 @@ import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,6 +43,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.oneday.app.ui.calendar.CalendarPickerSheet
 import com.oneday.app.ui.components.AuxButton
 import com.oneday.app.ui.components.AuxButtonTone
 import com.oneday.app.ui.theme.OneDayColors
@@ -46,21 +51,22 @@ import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
 /**
- * Export sheet opened from the statistics page. The date range is no longer picked here: the
- * sheet exports exactly the range currently shown on the stats page (start/end dates owned by
- * [com.oneday.app.ui.stats.StatsRoute]), which removes a whole duplicate date picker.
+ * Export sheet opened from the home "更多" menu. Owns its date range (default: last month),
+ * independent of the statistics page, so exporting never looks like a stats-range action.
  */
 @Composable
 fun ExportSheet(
-    startDate: LocalDate,
-    endDate: LocalDate,
+    today: LocalDate,
     exporting: Boolean,
     exported: PdfOutcome?,
     onDismiss: () -> Unit,
-    onGenerate: () -> Unit,
+    onGenerate: (LocalDate, LocalDate) -> Unit,
     onViewResult: (PdfOutcome) -> Unit,
     onOpen: (PdfOutcome) -> Unit,
 ) {
+    var startDate by remember(today) { mutableStateOf(today.minusMonths(1)) }
+    var endDate by remember(today) { mutableStateOf(today) }
+    var pickingDate by remember { mutableStateOf<Boolean?>(null) }
     val invalid = startDate.isAfter(endDate)
     val blocked = invalid || exporting
 
@@ -169,7 +175,7 @@ fun ExportSheet(
                             fontWeight = FontWeight.ExtraBold,
                         )
                         Text(
-                            text = "按当前统计区间生成 PDF",
+                            text = "选择起止日期生成这段时间日志的 PDF",
                             color = OneDayColors.Muted,
                             fontSize = 11.sp,
                         )
@@ -184,9 +190,17 @@ fun ExportSheet(
                         .background(OneDayColors.Field)
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                 ) {
-                    RangeLine(label = "开始时间", value = fmtDate(startDate))
+                    RangeLine(
+                        label = "开始时间",
+                        value = fmtDate(startDate),
+                        onClick = { pickingDate = true },
+                    )
                     Spacer(Modifier.height(9.dp))
-                    RangeLine(label = "结束时间", value = fmtDate(endDate))
+                    RangeLine(
+                        label = "结束时间",
+                        value = fmtDate(endDate),
+                        onClick = { pickingDate = false },
+                    )
                     Spacer(Modifier.height(10.dp))
                     Box(
                         Modifier
@@ -223,11 +237,24 @@ fun ExportSheet(
                         primary = true,
                         modifier = Modifier.weight(1f),
                         enabled = !blocked,
-                        onClick = onGenerate,
+                        onClick = { onGenerate(startDate, endDate) },
                     )
                 }
             }
         }
+    }
+    val picker = pickingDate
+    if (picker != null) {
+        CalendarPickerSheet(
+            title = if (picker) "选择开始日期" else "选择结束日期",
+            initial = if (picker) startDate else endDate,
+            today = today,
+            onDismiss = { pickingDate = null },
+            onPick = { date ->
+                if (picker) startDate = date else endDate = date
+                pickingDate = null
+            },
+        )
     }
 }
 
@@ -282,9 +309,13 @@ private fun FloatingCardOverlay(
 }
 
 @Composable
-private fun RangeLine(label: String, value: String) {
+private fun RangeLine(label: String, value: String, onClick: (() -> Unit)? = null) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -301,6 +332,15 @@ private fun RangeLine(label: String, value: String) {
             fontWeight = FontWeight.Bold,
             style = TnumStyle,
         )
+        if (onClick != null) {
+            Spacer(Modifier.width(7.dp))
+            Icon(
+                imageVector = Icons.Outlined.DateRange,
+                contentDescription = "选择${label}",
+                modifier = Modifier.size(16.dp),
+                tint = OneDayColors.Muted,
+            )
+        }
     }
 }
 

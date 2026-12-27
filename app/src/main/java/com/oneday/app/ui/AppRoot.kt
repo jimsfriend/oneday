@@ -61,8 +61,6 @@ fun AppRoot(
     val exporting by vm.exporting.collectAsState()
     val exportSheetOpen by vm.exportSheetOpen.collectAsState()
     var exportResult by remember { mutableStateOf<PdfOutcome?>(null) }
-    // Range of the stats page, handed up so the app-level export sheet reuses it.
-    var statsRange by remember { mutableStateOf<Pair<LocalDate, LocalDate>?>(null) }
 
     // Slow tick for pages that only need second-level freshness (stats, calendar, today's date).
     var now by remember { mutableLongStateOf(vm.now()) }
@@ -119,6 +117,10 @@ fun AppRoot(
                     onOpenStats = { nav.push(AppDestination.Stats) },
                     onOpenCalendar = { nav.push(AppDestination.Calendar) },
                     onOpenSettings = { nav.push(AppDestination.Settings) },
+                    onOpenExport = {
+                        exportResult = null
+                        vm.setExportSheetOpen(true)
+                    },
                     onExport = onExport,
                     onOpenCategoryManager = onOpenCategoryManager,
                 )
@@ -134,11 +136,6 @@ fun AppRoot(
                     zone = zone,
                     now = now,
                     onBack = { nav.pop() },
-                    onOpenExport = {
-                        exportResult = null
-                        vm.setExportSheetOpen(true)
-                    },
-                    onRangeChange = { start, end -> statsRange = start to end },
                 )
                 AppDestination.Calendar -> CalendarRoute(
                     segments = timeline.segments,
@@ -172,18 +169,17 @@ fun AppRoot(
                 )
             }
         }
-        val range = statsRange
-        if (exportSheetOpen && range != null) {
+        if (exportSheetOpen) {
+            val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
             ExportSheet(
-                startDate = range.first,
-                endDate = range.second,
+                today = today,
                 exporting = exporting,
                 exported = exportResult,
                 onDismiss = { vm.setExportSheetOpen(false) },
-                onGenerate = {
+                onGenerate = { start, end ->
                     vm.setExporting(true)
                     exportResult = null
-                    pdfActions.generate(range.first, range.second) { pdf ->
+                    pdfActions.generate(start, end) { pdf ->
                         vm.setExporting(false)
                         exportResult = pdf
                     }

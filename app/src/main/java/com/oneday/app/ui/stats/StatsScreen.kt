@@ -24,11 +24,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.DateRange
-import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -84,8 +82,6 @@ fun StatsRoute(
     zone: ZoneId,
     now: Long,
     onBack: () -> Unit = {},
-    onOpenExport: () -> Unit = {},
-    onRangeChange: (LocalDate, LocalDate) -> Unit = { _, _ -> },
 ) {
     val today = remember(now, zone) { Instant.ofEpochMilli(now).atZone(zone).toLocalDate() }
     val defaultStart = remember(today) { today.minusYears(1) }
@@ -93,9 +89,6 @@ fun StatsRoute(
     var endDate by remember { mutableStateOf(today) }
     // null = no picker, true = picking the start date, false = picking the end date.
     var pickingDate by remember { mutableStateOf<Boolean?>(null) }
-
-    // The export sheet lives at app level and reuses this exact range.
-    LaunchedEffect(startDate, endDate) { onRangeChange(startDate, endDate) }
 
     val period = remember(startDate, endDate, today, zone) {
         statsPeriod(startDate, endDate, today, zone)
@@ -150,7 +143,6 @@ fun StatsRoute(
         StatsHeader(
             title = "统计",
             onBack = onBack,
-            onExport = onOpenExport,
         )
         StatsDateRangeRow(
             start = startDate,
@@ -240,7 +232,6 @@ fun StatsRoute(
 private fun StatsHeader(
     title: String,
     onBack: () -> Unit,
-    onExport: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -262,11 +253,6 @@ private fun StatsHeader(
             fontWeight = FontWeight.ExtraBold,
             maxLines = 1,
             modifier = Modifier.weight(1f),
-        )
-        AuxIconButton(
-            icon = Icons.Outlined.FileDownload,
-            contentDescription = "导出日志",
-            onClick = onExport,
         )
     }
 }
