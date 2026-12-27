@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Outlined "completed" state of the notification done button. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#147B2FF7" />
+    <corners android:radius="17dp" />
+    <stroke android:width="1.5dp" android:color="#FF7B2FF7" />
+</shape>

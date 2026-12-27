@@ -72,6 +72,8 @@ class RecordingForegroundService : Service() {
                 runCatching { vibrateTick() }
                 runCatching { repository.restartTimer(System.currentTimeMillis()) }
                 runCatching { refreshNotification() }
+                delay(FLASH_MS + 80L)
+                runCatching { refreshNotification() }
             }
         } else if (intent?.action == ACTION_START) {
             scope.launch(Dispatchers.IO) {
@@ -145,12 +147,22 @@ class RecordingForegroundService : Service() {
             lastStripBitmap!!
         }
         val subText = if (flash) "✓ 已重新开始计时" else ""
+        val doneColor = 0xFF7B2FF7.toInt()
         val views = android.widget.RemoteViews(packageName, R.layout.notification_recording).apply {
             setImageViewBitmap(R.id.notify_strip, stripBitmap)
             setInt(R.id.notify_dot, "setColorFilter", colorArgb)
             setTextViewText(R.id.notify_title, title)
             setViewVisibility(R.id.notify_sub, if (flash) android.view.View.VISIBLE else android.view.View.GONE)
             setTextViewText(R.id.notify_sub, subText)
+            // After tapping 完成, show a bordered "已完成" state for a few seconds, then revert.
+            setViewVisibility(R.id.notify_action_bg, if (flash) android.view.View.GONE else android.view.View.VISIBLE)
+            setViewVisibility(R.id.notify_action_bg_done, if (flash) android.view.View.VISIBLE else android.view.View.GONE)
+            setImageViewResource(
+                R.id.notify_action,
+                if (flash) R.drawable.ic_notify_done_outline else R.drawable.ic_notify_done,
+            )
+            setTextViewText(R.id.notify_action_label, if (flash) "已完成" else "完成")
+            setTextColor(R.id.notify_action_label, if (flash) doneColor else 0xFFFFFFFF.toInt())
             setOnClickPendingIntent(R.id.notify_action_area, tap)
         }
         return NotificationCompat.Builder(this, CHANNEL_ID)
@@ -312,7 +324,7 @@ class RecordingForegroundService : Service() {
         const val ACTION_START = "com.oneday.app.action.START_RECORDING_NOTIFICATION"
         const val ACTION_RESTART = "com.oneday.app.action.RESTART_TIMER"
         private const val DAY_MS = 24L * 60L * 60L * 1_000L
-        private const val FLASH_MS = 1_600L
+        private const val FLASH_MS = 2_500L
         // Single source of truth: the same theme colours the home timeline draws with.
         private val UNRECORDED_COLOR = OneDayColors.UndefinedFill.toArgb()
         private val PENDING_FILL = OneDayColors.UndefinedFill.toArgb()
