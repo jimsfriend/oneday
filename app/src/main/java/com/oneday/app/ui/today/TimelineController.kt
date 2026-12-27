@@ -412,6 +412,35 @@ class TimelineController(
     }
 
     /**
+     * Restores the default day-fit zoom (1x, ~one day per screen) while keeping the instant at
+     * the viewport centre fixed, so resetting the scale never loses the user's place.
+     */
+    fun resetToDefaultScale(scope: CoroutineScope) {
+        if (!initialized || baseFitPxPerMinute <= 0f) return
+        cancelMotion()
+        isFollowing = false
+        val startScale = pxPerMinute
+        val targetScale = baseFitPxPerMinute
+        if (abs(targetScale - startScale) < 0.0001f) return
+        val centerY = viewportHeightPx * 0.5f
+        val centerMinute = minuteForY(centerY)
+        val targetScroll = centerMinute * targetScale - (centerY - verticalInsetPx)
+        flingJob = scope.launch {
+            animate(
+                initialValue = startScale,
+                targetValue = targetScale,
+                animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+            ) { scale, _ ->
+                pxPerMinute = scale
+                scrollY = centerMinute * scale - (centerY - verticalInsetPx)
+            }
+            pxPerMinute = targetScale
+            scrollY = targetScroll
+            updateNowVisibility()
+        }
+    }
+
+    /**
      * When entering edit mode the action dock grows upward over the canvas. If the pressed clip
      * would end up under that dock, scroll just enough to keep it visible (no-op at full-day fit).
      */

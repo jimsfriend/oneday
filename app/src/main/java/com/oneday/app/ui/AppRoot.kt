@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,6 +77,7 @@ fun AppRoot(
 
     var calendarIndex by remember { mutableIntStateOf(CALENDAR_CENTER_INDEX) }
     val calendarListState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
 
     // Shared across navigation so returning from Calendar keeps the exact timeline position
     // and zoom, and the calendar's date pick can glide along that same controller.
@@ -168,6 +170,10 @@ fun AppRoot(
                     onBack = { nav.pop() },
                     versionName = appVersion,
                     onOpenAbout = { nav.push(AppDestination.About) },
+                    onResetScale = {
+                        timelineController.resetToDefaultScale(scope)
+                        vm.showMessage("已恢复默认比例")
+                    },
                 )
                 AppDestination.About -> AboutRoute(
                     versionName = appVersion,

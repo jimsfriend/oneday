@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AspectRatio
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Info
@@ -45,6 +46,7 @@ fun SettingsRoute(
     onBack: () -> Unit,
     versionName: String = "0.1.0",
     onOpenAbout: () -> Unit = {},
+    onResetScale: () -> Unit = {},
 ) {
     Column(
         modifier = Modifier
@@ -75,7 +77,18 @@ fun SettingsRoute(
             )
         }
 
-        SectionLabel("关于", top = 18.dp)
+        SectionLabel("显示", top = 18.dp)
+        SettingsCard {
+            SettingsRow(
+                icon = Icons.Outlined.AspectRatio,
+                title = "恢复默认比例",
+                subtitle = "时间轴缩放恢复一屏一天",
+                onClick = onResetScale,
+                showChevron = false,
+            )
+        }
+
+        SectionLabel("关于", top = 22.dp)
         SettingsCard {
             SettingsRow(
                 icon = Icons.Outlined.Info,
@@ -127,6 +140,7 @@ private fun SettingsRow(
     title: String,
     subtitle: String,
     onClick: () -> Unit,
+    showChevron: Boolean = true,
 ) {
     Row(
         modifier = Modifier
@@ -164,11 +178,13 @@ private fun SettingsRow(
                 modifier = Modifier.padding(top = 2.dp),
             )
         }
-        Icon(
-            imageVector = Icons.Outlined.ChevronRight,
-            contentDescription = null,
-            modifier = Modifier.size(18.dp),
-            tint = OneDayColors.Muted,
-        )
+        if (showChevron) {
+            Icon(
+                imageVector = Icons.Outlined.ChevronRight,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = OneDayColors.Muted,
+            )
+        }
     }
 }
