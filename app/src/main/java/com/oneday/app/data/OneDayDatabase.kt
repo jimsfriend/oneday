@@ -15,7 +15,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import android.content.Context
 import kotlinx.coroutines.flow.Flow
 
-/** One clip = one category, frozen at record time in the category* snapshot columns. */
+/** One clip = one category ([eventId]); category* columns keep a fallback snapshot if the category is deleted. */
 @Entity(tableName = "segments")
 data class SegmentEntity(
     @PrimaryKey val id: String,

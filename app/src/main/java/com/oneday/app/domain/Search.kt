@@ -15,8 +15,8 @@ fun searchTokens(raw: String): List<String> =
 
 /**
  * Pure in-memory search over each clip's note and its display category name.
- * Uses [TimeSegment.displayEvent] so the frozen snapshot is searched (a clip found under the
- * category's historical name stays searchable after a rename). Virtual slots never match.
+ * Uses [TimeSegment.displayEvent] so the current category name is searched; deleted
+ * categories fall back to their snapshot name. Virtual slots never match.
  */
 fun searchTimeline(
     segments: List<TimeSegment>,

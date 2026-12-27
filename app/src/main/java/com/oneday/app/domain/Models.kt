@@ -41,8 +41,9 @@ data class EventSnapshot(
  *
  * [endMillis] is null only for the single live tail clip, which keeps growing with real time.
  * All clips form one strict, gap-free partition from the tracking start to "now".
- * Every clip carries exactly one category ([eventId]); [eventSnapshot] freezes its name/colour/icon
- * at record time so rendering always prefers it over the mutable [EventType] table.
+ * Every clip carries exactly one category ([eventId]) referencing the [EventType] table;
+ * [eventSnapshot] keeps a copy of the category's name/colour/icon only as a fallback in case
+ * that category is later removed, so display always follows current category settings.
  */
 data class TimeSegment(
     val id: String,
@@ -58,9 +59,9 @@ data class TimeSegment(
 
     fun endOr(nowMillis: Long): Long = endMillis ?: nowMillis
 
-    /** Frozen category for display, falling back to the live table only when no snapshot exists. */
+    /** Category for display: live [EventType] table first, frozen snapshot only as fallback. */
     fun displayEvent(fallback: Map<String, EventType> = emptyMap()): EventType? =
-        eventSnapshot?.toEventType() ?: eventId?.let(fallback::get)
+        eventId?.let(fallback::get) ?: eventSnapshot?.toEventType()
 }
 
 /** A segment clipped to the visible 00:00-24:00 window of one calendar day. */

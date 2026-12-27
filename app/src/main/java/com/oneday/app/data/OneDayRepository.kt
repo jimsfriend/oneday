@@ -899,7 +899,7 @@ class OneDayRepository(private val db: OneDayDatabase) : TimelineStore {
         return EventSnapshot(entity.id, entity.name, entity.colorArgb, entity.iconKey)
     }
 
-    /** Attaches a category to this row, freezing its current name/colour/icon as the clip's snapshot. */
+    /** Attaches a category to this row and caches its current name/colour/icon as a deletion fallback. */
     private suspend fun SegmentEntity.withCategory(eventId: String?): SegmentEntity {
         val snap = categorySnapshot(eventId)
         return copy(

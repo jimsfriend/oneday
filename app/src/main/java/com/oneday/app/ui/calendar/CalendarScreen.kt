@@ -80,12 +80,7 @@ fun CalendarRoute(
     val anchorMonth = remember { currentMonth }
     fun monthAt(index: Int): YearMonth =
         anchorMonth.plusMonths((index - CALENDAR_CENTER_INDEX).toLong())
-    val frozenSnapshots = remember(segments) { segments.mapNotNull { it.eventSnapshot } }
-    val palette = remember(events, frozenSnapshots) {
-        (events.map { it.id to Color(it.colorArgb.toInt()) } +
-            frozenSnapshots.filter { it.colorArgb != 0L }
-                .map { it.id to Color(it.colorArgb.toInt()) }).toMap()
-    }
+    val palette = remember(events) { events.associate { it.id to Color(it.colorArgb.toInt()) } }
     val markers = remember(segments, now, zone) { buildDayMarkers(segments, now, zone) }
     var visibleMonth by remember(anchorMonth, initialIndex) {
         mutableStateOf(monthAt(initialIndex))
