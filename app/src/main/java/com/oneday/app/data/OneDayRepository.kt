@@ -732,26 +732,19 @@ class OneDayRepository(private val db: OneDayDatabase) : TimelineStore {
             val source = resolved.firstOrNull { it.id == sourceId } ?: return@withTransaction false
             if (source.stored != null) {
                 val refs = dao.getSegmentRefs(source.id).sortedBy { it.position }
-                if (validateRecordedContent(refs.map { it.eventId }, source.stored.note) != null) {
-                    return@withTransaction false
-                }
                 refs.forEach { mergedRefs.putIfAbsent(it.eventId, it) }
                 source.stored.note.trim().takeIf { it.isNotEmpty() }?.let { mergedNotes.add(it) }
-            } else if (validateRecordedContent(emptyList(), "") != null) {
-                return@withTransaction false
             }
         } else {
             // Same type: no dialog — combine the selected clips' categories and notes in time
             // order. Unselected clips inside the span are overwritten (their data is dropped).
+            // All-blank ("待编辑") selections merge into one blank "待编辑" clip.
             for (item in resolved) {
                 if (item.stored == null) continue
                 dao.getSegmentRefs(item.id).sortedBy { it.position }
                     .forEach { mergedRefs.putIfAbsent(it.eventId, it) }
                 val trimmed = item.stored.note.trim()
                 if (trimmed.isNotEmpty() && trimmed !in mergedNotes) mergedNotes.add(trimmed)
-            }
-            if (validateRecordedContent(mergedRefs.keys.toList(), mergedNotes.joinToString("\n")) != null) {
-                return@withTransaction false
             }
         }
 

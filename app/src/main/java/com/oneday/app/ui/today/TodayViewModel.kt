@@ -13,8 +13,8 @@ import com.oneday.app.domain.TimelineData
 import com.oneday.app.domain.TimelineStore
 import com.oneday.app.domain.clampBoundary
 import com.oneday.app.domain.formatHm
+import com.oneday.app.domain.isBlankSlot
 import com.oneday.app.domain.isPendingPlaceholder
-import com.oneday.app.domain.isUnrecorded
 import com.oneday.app.domain.isVirtualFuture
 import com.oneday.app.domain.isVirtualGap
 import com.oneday.app.domain.parseVirtualGap
@@ -464,7 +464,7 @@ class TodayViewModel(
         }
         // Unrecorded clips (including "待补充" placeholders and virtual gaps) have no category
         // yet, so they never create a type conflict. Clips between selected ones are overwritten.
-        val recorded = resolved.filter { it.stored != null && !it.stored.isUnrecorded() && !it.stored.isPendingPlaceholder() }
+        val recorded = resolved.filter { it.stored != null && !it.stored.isBlankSlot() }
         val primary = recorded.firstOrNull()?.stored?.eventIds?.toSet()
         if (primary == null || recorded.all { it.stored!!.eventIds.toSet() == primary }) {
             performMerge(ids, null)
@@ -491,19 +491,17 @@ class TodayViewModel(
         val virtualSelected = ids.filter { id -> all.none { it.id == id } }
             .mapNotNull { id -> parseVirtualGap(id)?.let { id to it } }
         if (storedSelected.isEmpty() && virtualSelected.isEmpty()) return
-        if (sourceId != null) {
+        if (sourceId != null && storedSelected.none { it.id == sourceId }) {
+            emit("请选择要保留数据的时间段")
+            return
+        }
+        // A merge of only "待编辑" chips is valid: the result is one bigger "待编辑" chip.
+        val hasResultContent = if (sourceId != null) {
             val source = storedSelected.firstOrNull { it.id == sourceId }
-            if (source == null || validateRecordedContent(source.eventIds, source.note) != null) {
-                emit("请选择有分类或备注的那一段来保留数据")
-                return
-            }
+            source != null && ((source.eventIds.isNotEmpty() && !source.isPendingPlaceholder()) || source.note.isNotBlank())
         } else {
-            val hasContent = storedSelected.any {
+            storedSelected.any {
                 (it.eventIds.isNotEmpty() && !it.isPendingPlaceholder()) || it.note.isNotBlank()
-            }
-            if (!hasContent) {
-                emit("请选择有分类或备注的时间段再合并")
-                return
             }
         }
         // Survivor = earliest selected interval; a virtual gap can be earliest and becomes real.
@@ -523,7 +521,9 @@ class TodayViewModel(
             if (ok) {
                 _mergeChoice.value = null
                 _timeEditMode.value = mode.copy(selectedIds = setOf(survivor))
-                emit(if (sourceId == null) {
+                emit(if (!hasResultContent) {
+                    "已合并 ${ids.size} 段待编辑"
+                } else if (sourceId == null) {
                     "已合并 ${ids.size} 段，分类与说明已合并"
                 } else {
                     "已把 ${ids.size} 段合并，沿用所选分类与说明"

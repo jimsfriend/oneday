@@ -339,18 +339,15 @@ class InMemoryTimelineStore(
         val mergedNotes = ArrayList<String>()
         if (sourceId != null) {
             val source = resolved.firstOrNull { it.id == sourceId }?.stored ?: return@withLock false
-            if (validateRecordedContent(source.eventIds, source.note) != null) return@withLock false
             source.eventIds.forEach { mergedEventIds.add(it) }
             source.note.trim().takeIf { it.isNotEmpty() }?.let { mergedNotes.add(it) }
         } else {
+            // All-blank ("待编辑") selections merge into one blank "待编辑" clip.
             for (item in resolved) {
                 val stored = item.stored ?: continue
                 stored.eventIds.forEach { mergedEventIds.add(it) }
                 val trimmed = stored.note.trim()
                 if (trimmed.isNotEmpty() && trimmed !in mergedNotes) mergedNotes.add(trimmed)
-            }
-            if (validateRecordedContent(mergedEventIds.toList(), mergedNotes.joinToString("\n")) != null) {
-                return@withLock false
             }
         }
 

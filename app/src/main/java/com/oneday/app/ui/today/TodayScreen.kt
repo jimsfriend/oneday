@@ -82,7 +82,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.oneday.app.domain.dayStartMillis
 import com.oneday.app.domain.formatDateHeader
-import com.oneday.app.domain.isPendingPlaceholder
+import com.oneday.app.domain.isBlankSlot
 import com.oneday.app.domain.isVirtualGap
 import com.oneday.app.ui.components.AuxButton
 import com.oneday.app.ui.components.AuxButtonTone
@@ -360,7 +360,7 @@ fun TodayRoute(
     val pendingMerge = mergeChoice
     if (pendingMerge != null && !shareCapture) {
         MergeSourceDialog(
-            candidates = timeline.segments.filter { !it.isPendingPlaceholder() && it.id in pendingMerge },
+            candidates = timeline.segments.filter { !it.isBlankSlot() && it.id in pendingMerge },
             events = timeline.events,
             zone = zone,
             saving = editorSaving,
