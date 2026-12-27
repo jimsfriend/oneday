@@ -10,6 +10,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -19,14 +21,17 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.oneday.app.domain.dayStartMillis
 import com.oneday.app.ui.calendar.CALENDAR_CENTER_INDEX
 import com.oneday.app.ui.calendar.CalendarRoute
+import com.oneday.app.ui.export.ExportActions
+import com.oneday.app.ui.export.ExportResultRoute
 import com.oneday.app.ui.export.ExportRoute
-import com.oneday.app.ui.export.PdfActions
-import com.oneday.app.ui.export.PdfResultRoute
 import com.oneday.app.ui.stats.StatsRoute
 import com.oneday.app.ui.search.SearchRoute
 import com.oneday.app.ui.settings.AboutRoute
@@ -40,6 +45,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import androidx.compose.foundation.lazy.rememberLazyListState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * App-level shell with a real back stack. Pages push/pop through [nav]; Back returns along the
@@ -52,7 +58,7 @@ fun AppRoot(
     nav: AppNav = remember { AppNav() },
     zone: ZoneId = ZoneId.systemDefault(),
     onExport: () -> Unit = {},
-    pdfActions: PdfActions = PdfActions(),
+    exportActions: ExportActions = ExportActions(),
     onOpenCategoryManager: () -> Unit = {},
     appVersion: String = "0.1.0",
 ) {
@@ -138,9 +144,9 @@ fun AppRoot(
                     onBack = { nav.pop() },
                     onGenerate = { start, end ->
                         vm.setExporting(true)
-                        pdfActions.generate(start, end) { pdf ->
+                        exportActions.generate(start, end) { outcome ->
                             vm.setExporting(false)
-                            if (pdf != null) nav.push(AppDestination.PdfResult(pdf))
+                            if (outcome != null) nav.push(AppDestination.ExportResult(outcome))
                         }
                     },
                 )
@@ -167,13 +173,52 @@ fun AppRoot(
                     versionName = appVersion,
                     onBack = { nav.pop() },
                 )
-                is AppDestination.PdfResult -> PdfResultRoute(
-                    pdf = destination.pdf,
+                is AppDestination.ExportResult -> ExportResultRoute(
+                    outcome = destination.outcome,
                     onBack = { nav.pop() },
-                    onSave = { pdfActions.save(destination.pdf) },
-                    onShare = { pdfActions.share(destination.pdf) },
-                    onOpen = { pdfActions.open(destination.pdf) },
+                    onSave = { exportActions.save(destination.outcome) },
+                    onShare = { exportActions.share(destination.outcome) },
                 )
+            }
+        }
+
+        // App-level toast: collector lives here so messages from any page (e.g. PDF save on the
+        // result page) are visible, not just while the home timeline is composed.
+        val shareCapture by vm.shareCapture.collectAsState()
+        var toastText by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(vm) {
+            var toastJob: kotlinx.coroutines.Job? = null
+            vm.messages.collect { message ->
+                toastJob?.cancel()
+                toastJob = launch {
+                    toastText = message
+                    delay(1_500L)
+                    toastText = null
+                }
+            }
+        }
+        val shownToast = toastText
+        if (!shareCapture && shownToast != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 94.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                androidx.compose.material3.Surface(
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
+                    color = OneDayColors.Ink.copy(alpha = 0.92f),
+                    shadowElevation = 0.dp,
+                ) {
+                    androidx.compose.material3.Text(
+                        text = shownToast,
+                        color = OneDayColors.Sheet,
+                        fontSize = 12.sp,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
             }
         }
     }

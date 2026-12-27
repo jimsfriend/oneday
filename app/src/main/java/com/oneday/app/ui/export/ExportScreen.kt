@@ -18,7 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.DateRange
-import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.TableView
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -44,7 +44,7 @@ import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
 /**
- * Standalone PDF export page, opened from the home "更多" menu. Owns its date range
+ * Standalone spreadsheet export page, opened from the home "更多" menu. Owns its date range
  * (default: last month), independent of the statistics page.
  */
 @Composable
@@ -96,7 +96,7 @@ fun ExportRoute(
                 .padding(horizontal = 20.dp, vertical = 10.dp),
         ) {
             Text(
-                text = "选择起止日期生成这段时间日志的 PDF",
+                text = "选择起止日期生成这段时间日志的 Excel 表格",
                 color = OneDayColors.Muted,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
@@ -158,7 +158,7 @@ fun ExportRoute(
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            text = "正在导出 PDF…",
+                            text = "正在生成表格…",
                             color = OneDayColors.InkSoft,
                             fontSize = 14.5.sp,
                             fontWeight = FontWeight.Bold,
@@ -166,8 +166,8 @@ fun ExportRoute(
                     }
                 } else {
                     AuxButton(
-                        text = "导出 PDF",
-                        icon = Icons.Outlined.Description,
+                        text = "导出表格",
+                        icon = Icons.Outlined.TableView,
                         tone = AuxButtonTone.Primary,
                         modifier = Modifier.fillMaxWidth(),
                         enabled = !blocked,

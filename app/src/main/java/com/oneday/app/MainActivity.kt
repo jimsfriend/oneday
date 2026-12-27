@@ -8,12 +8,10 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
-import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.view.View
 import androidx.activity.ComponentActivity
@@ -64,7 +62,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color as ComposeColor
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -73,11 +70,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.oneday.app.domain.buildExportReport
-import com.oneday.app.export.PdfExporter
+import com.oneday.app.export.XlsxExporter
 import com.oneday.app.ui.AppNav
 import com.oneday.app.ui.AppRoot
-import com.oneday.app.ui.export.PdfActions
-import com.oneday.app.ui.export.PdfOutcome
+import com.oneday.app.ui.export.ExportActions
+import com.oneday.app.ui.export.ExportOutcome
 import com.oneday.app.ui.theme.OneDayColors
 import com.oneday.app.ui.theme.OneDayTheme
 import com.oneday.app.ui.today.TodayViewModel
@@ -165,11 +162,10 @@ class MainActivity : ComponentActivity() {
                         appVersion = runCatching {
                             packageManager.getPackageInfo(packageName, 0).versionName
                         }.getOrNull().orEmpty().ifBlank { "0.1.0" },
-                        pdfActions = PdfActions(
-                            generate = { start, end, done -> exportPdf(vm, start, end, done) },
-                            save = { pdf -> savePdf(pdf, vm) },
-                            share = { pdf -> sharePdf(File(pdf.path), vm) },
-                            open = { pdf -> openPdf(pdf, vm) },
+                        exportActions = ExportActions(
+                            generate = { start, end, done -> exportSheet(vm, start, end, done) },
+                            save = { outcome -> saveExport(outcome, vm) },
+                            share = { outcome -> shareExport(File(outcome.path), vm) },
                         ),
                     )
                     preview?.let { bitmap ->
@@ -195,79 +191,50 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Snapshots the chosen range on a background thread, writes a PDF and renders its first
-     * page, then hands the result back so the app can navigate to the result page.
+     * Snapshots the chosen range on a background thread, writes an .xlsx spreadsheet and hands
+     * the rows back so the result page can show a compact table preview.
      */
-    private fun exportPdf(
+    private fun exportSheet(
         vm: TodayViewModel,
         start: LocalDate,
         end: LocalDate,
-        done: (PdfOutcome?) -> Unit,
+        done: (ExportOutcome?) -> Unit,
     ) {
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val zone = ZoneId.systemDefault()
                     val report = buildExportReport(vm.timeline.value, start, end, vm.now(), zone)
-                    val file = PdfExporter.write(this@MainActivity, report)
-                    PdfOutcome(
+                    val rows = XlsxExporter.rows(report)
+                    val file = XlsxExporter.write(this@MainActivity, report)
+                    ExportOutcome(
                         path = file.absolutePath,
                         rangeLabel = report.rangeLabel,
-                        pageCount = pdfPageCount(file),
-                        preview = renderPdfPreview(file),
+                        rows = rows,
                     )
                 }
             }
             result.fold(
                 onSuccess = { done(it) },
                 onFailure = { error ->
-                    vm.showMessage("PDF 生成失败：${error.message ?: "未知错误"}")
+                    vm.showMessage("表格生成失败：${error.message ?: "未知错误"}")
                     done(null)
                 },
             )
         }
     }
 
-    /** Counts PDF pages without keeping the renderer open. */
-    private fun pdfPageCount(file: File): Int = try {
-        val renderer = PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY))
-        val count = renderer.pageCount
-        renderer.close()
-        count.coerceAtLeast(1)
-    } catch (t: Throwable) {
-        1
-    }
-
-    /** Renders page 1 of the generated PDF into a bitmap for the result page preview. */
-    private fun renderPdfPreview(file: File): ImageBitmap? = try {
-        val renderer = PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY))
-        val page = renderer.openPage(0)
-        val scale = 2f
-        val bitmap = Bitmap.createBitmap(
-            (page.width * scale).toInt().coerceAtLeast(1),
-            (page.height * scale).toInt().coerceAtLeast(1),
-            Bitmap.Config.ARGB_8888,
-        )
-        bitmap.eraseColor(Color.WHITE)
-        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-        page.close()
-        renderer.close()
-        bitmap.asImageBitmap()
-    } catch (t: Throwable) {
-        null
-    }
-
-    /** Copies the generated PDF into the public Downloads folder so it persists beyond cache. */
-    private fun savePdf(pdf: PdfOutcome, vm: TodayViewModel) {
+    /** Copies the generated spreadsheet into the public Downloads folder so it persists beyond cache. */
+    private fun saveExport(outcome: ExportOutcome, vm: TodayViewModel) {
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val source = File(pdf.path)
+                    val source = File(outcome.path)
                     val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.CHINA).format(Date())
-                    val name = "OneDay-日志-$stamp.pdf"
+                    val name = "OneDay-日志-$stamp.xlsx"
                     val values = ContentValues().apply {
                         put(MediaStore.Downloads.DISPLAY_NAME, name)
-                        put(MediaStore.Downloads.MIME_TYPE, "application/pdf")
+                        put(MediaStore.Downloads.MIME_TYPE, XLSX_MIME)
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                             put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/OneDay")
                         }
@@ -287,27 +254,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Opens the generated PDF in any installed viewer via ACTION_VIEW. */
-    private fun openPdf(pdf: PdfOutcome, vm: TodayViewModel) {
-        val uri = try {
-            FileProvider.getUriForFile(this, "$packageName.fileprovider", File(pdf.path))
-        } catch (e: Exception) {
-            vm.showMessage("打开失败：无法读取文件")
-            return
-        }
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/pdf")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        try {
-            startActivity(intent)
-        } catch (e: Exception) {
-            vm.showMessage("没有可用的 PDF 查看器")
-        }
-    }
-
-    /** Grants a temporary content URI and launches ACTION_SEND for the generated file. */
-    private fun sharePdf(file: File, vm: TodayViewModel) {
+    /** Grants a temporary content URI and launches ACTION_SEND for the generated spreadsheet. */
+    private fun shareExport(file: File, vm: TodayViewModel) {
         val uri = try {
             FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
         } catch (e: Exception) {
@@ -315,16 +263,20 @@ class MainActivity : ComponentActivity() {
             return
         }
         val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "application/pdf"
+            type = XLSX_MIME
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_SUBJECT, "OneDay 日志")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         try {
-            startActivity(Intent.createChooser(intent, "分享日志 PDF"))
+            startActivity(Intent.createChooser(intent, "分享日志表格"))
         } catch (e: Exception) {
             vm.showMessage("没有可用的分享应用")
         }
+    }
+
+    companion object {
+        private const val XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     }
 
     /**

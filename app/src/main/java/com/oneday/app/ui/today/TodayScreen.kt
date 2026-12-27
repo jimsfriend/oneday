@@ -188,7 +188,6 @@ fun TodayRoute(
     }
 
     val haptic = LocalHapticFeedback.current
-    var toastText by remember { mutableStateOf<String?>(null) }
 
     val frameNow = remember { mutableLongStateOf(initialNow) }
     // Any interaction with the playhead restarts this countdown: after 10 idle seconds the
@@ -200,18 +199,6 @@ fun TodayRoute(
             frameNow.longValue = now
             controller.autoFollow(now, timeEditMode?.frozenAt)
             delay(250L)
-        }
-    }
-
-    LaunchedEffect(vm) {
-        var toastJob: kotlinx.coroutines.Job? = null
-        vm.messages.collect { message ->
-            toastJob?.cancel()
-            toastJob = launch {
-                toastText = message
-                delay(1500)
-                toastText = null
-            }
         }
     }
 
@@ -334,30 +321,6 @@ fun TodayRoute(
             }
         }
 
-        val shownToast = toastText
-        if (!shareCapture && shownToast != null) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = 94.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = OneDayColors.Ink.copy(alpha = 0.92f),
-                    shadowElevation = 0.dp,
-                ) {
-                    Text(
-                        text = shownToast,
-                        color = OneDayColors.Sheet,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
-                }
-            }
-        }
     }
 
     val pendingMerge = mergeChoice
@@ -551,7 +514,7 @@ private fun TodayHeader(
                     onClick = { moreExpanded = false; onOpenSettings() },
                 )
                 DropdownMenuItem(
-                    text = { Text("导出 PDF") },
+                    text = { Text("导出表格") },
                     leadingIcon = { Icon(Icons.Outlined.FileDownload, contentDescription = null) },
                     onClick = { moreExpanded = false; onOpenExport() },
                 )

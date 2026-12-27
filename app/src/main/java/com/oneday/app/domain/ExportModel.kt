@@ -22,7 +22,14 @@ data class ExportDay(
     val entries: List<ExportEntry>,
 )
 
-/** Immutable snapshot used by both the on-screen preview and the PDF writer. */
+/** One flattened spreadsheet row plus the optional category colour used to tint it. */
+data class ExportRow(
+    val cells: List<String>,
+    val colorArgb: Int? = null,
+    val muted: Boolean = false,
+)
+
+/** Immutable snapshot used by both the on-screen preview and the spreadsheet writer. */
 data class ExportReport(
     val start: LocalDate,
     val end: LocalDate,

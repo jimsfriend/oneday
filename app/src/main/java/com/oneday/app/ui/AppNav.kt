@@ -3,7 +3,7 @@ package com.oneday.app.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.oneday.app.ui.export.PdfOutcome
+import com.oneday.app.ui.export.ExportOutcome
 import java.time.LocalDate
 
 /** One screen in the app's back stack. Dates travel with the entry so Back restores the right day. */
@@ -15,7 +15,7 @@ sealed interface AppDestination {
     data object Calendar : AppDestination
     data object Settings : AppDestination
     data object About : AppDestination
-    data class PdfResult(val pdf: PdfOutcome) : AppDestination
+    data class ExportResult(val outcome: ExportOutcome) : AppDestination
 }
 
 /**
