@@ -2259,7 +2259,6 @@ private fun CategoryDialog(
         mutableStateOf(Color(initialTag?.colorArgb ?: FLAT_PALETTE_COLORS.first()))
     }
     var hexInput by remember(initialTag?.id) { mutableStateOf(formatColorHex(color)) }
-    var pickerExpanded by remember(initialTag?.id) { mutableStateOf(true) }
     fun selectColor(next: Color) {
         color = next
         hexInput = formatColorHex(next)
@@ -2334,44 +2333,32 @@ private fun CategoryDialog(
                         },
                         modifier = Modifier.weight(1f),
                     )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = if (pickerExpanded) "收起" else "选色",
-                        color = OneDayColors.Primary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clickable { pickerExpanded = !pickerExpanded }
-                            .padding(horizontal = 4.dp, vertical = 4.dp),
-                    )
                 }
-                if (pickerExpanded) {
-                    Spacer(Modifier.height(12.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        for (row in FLAT_PALETTE_COLORS.chunked(6)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                for (argb in row) {
-                                    val selected = color.toArgb().toLong() and 0xFFFFFFFFL == argb
-                                    Box(
-                                        Modifier
-                                            .size(30.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(argb))
-                                            .then(
-                                                if (selected) Modifier.border(2.dp, OneDayColors.Ink, CircleShape) else Modifier
-                                            )
-                                            .clickable { selectColor(Color(argb)) },
-                                    )
-                                }
+                Spacer(Modifier.height(12.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    for (row in FLAT_PALETTE_COLORS.chunked(6)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            for (argb in row) {
+                                val selected = color.toArgb().toLong() and 0xFFFFFFFFL == argb
+                                Box(
+                                    Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(argb))
+                                        .then(
+                                            if (selected) Modifier.border(2.dp, OneDayColors.Ink, CircleShape) else Modifier
+                                        )
+                                        .clickable { selectColor(Color(argb)) },
+                                )
                             }
                         }
                     }
-                    Spacer(Modifier.height(12.dp))
-                    HsvColorPicker(current = color, onPick = { selectColor(it) })
                 }
+                Spacer(Modifier.height(12.dp))
+                HsvColorPicker(current = color, onPick = { selectColor(it) })
                 Spacer(Modifier.height(16.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
