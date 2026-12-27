@@ -785,13 +785,6 @@ private fun TimerDock(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Flag,
-                    contentDescription = null,
-                    modifier = Modifier.size(19.dp),
-                    tint = Color.White,
-                )
-                Spacer(Modifier.width(8.dp))
                 Text(
                     text = formatElapsed(elapsedSec.toLong() * 1000L),
                     color = Color.White,
@@ -812,6 +805,13 @@ private fun TimerDock(
                     color = Color.White,
                     fontSize = 15.5.sp,
                     fontWeight = FontWeight.Normal,
+                )
+                Spacer(Modifier.width(6.dp))
+                Icon(
+                    imageVector = Icons.Rounded.Flag,
+                    contentDescription = null,
+                    modifier = Modifier.size(19.dp),
+                    tint = Color.White,
                 )
             }
         }
