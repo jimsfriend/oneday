@@ -146,7 +146,7 @@ class RecordingForegroundService : Service() {
             }
             lastStripBitmap!!
         }
-        val subText = if (flash) "✓ 已重新开始计时" else ""
+        val subText = if (flash) "已重新开始计时" else ""
         val doneColor = 0xFF7B2FF7.toInt()
         val views = android.widget.RemoteViews(packageName, R.layout.notification_recording).apply {
             setImageViewBitmap(R.id.notify_strip, stripBitmap)
