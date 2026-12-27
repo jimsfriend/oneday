@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AspectRatio
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCut
@@ -107,6 +108,7 @@ fun TodayRoute(
     onOpenStats: () -> Unit = {},
     onOpenCalendar: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
+    onResetScale: () -> Unit = {},
     onOpenExport: () -> Unit = {},
     onExport: () -> Unit = {},
     onOpenCategoryManager: () -> Unit = {},
@@ -257,6 +259,7 @@ fun TodayRoute(
                     onOpenStats = onOpenStats,
                     onOpenCalendar = onOpenCalendar,
                     onOpenSettings = onOpenSettings,
+                    onResetScale = onResetScale,
                     onOpenExport = onOpenExport,
                     onExport = onExport,
                 )
@@ -442,6 +445,7 @@ private fun TodayHeader(
     onOpenStats: () -> Unit,
     onOpenCalendar: () -> Unit,
     onOpenSettings: () -> Unit,
+    onResetScale: () -> Unit,
     onOpenExport: () -> Unit,
     onExport: () -> Unit,
 ) {
@@ -511,6 +515,11 @@ private fun TodayHeader(
                     text = { Text("设置") },
                     leadingIcon = { Icon(Icons.Outlined.Settings, contentDescription = null) },
                     onClick = { moreExpanded = false; onOpenSettings() },
+                )
+                DropdownMenuItem(
+                    text = { Text("恢复默认比例") },
+                    leadingIcon = { Icon(Icons.Outlined.AspectRatio, contentDescription = null) },
+                    onClick = { moreExpanded = false; onResetScale() },
                 )
                 DropdownMenuItem(
                     text = { Text("导出表格") },

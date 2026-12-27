@@ -123,6 +123,10 @@ fun AppRoot(
                     onOpenStats = { nav.push(AppDestination.Stats) },
                     onOpenCalendar = { nav.push(AppDestination.Calendar) },
                     onOpenSettings = { nav.push(AppDestination.Settings) },
+                    onResetScale = {
+                        timelineController.resetToDefaultScale(scope)
+                        vm.showMessage("已恢复默认比例")
+                    },
                     onOpenExport = { nav.push(AppDestination.Export) },
                     onExport = onExport,
                     onOpenCategoryManager = onOpenCategoryManager,
@@ -170,10 +174,6 @@ fun AppRoot(
                     onBack = { nav.pop() },
                     versionName = appVersion,
                     onOpenAbout = { nav.push(AppDestination.About) },
-                    onResetScale = {
-                        timelineController.resetToDefaultScale(scope)
-                        vm.showMessage("已恢复默认比例")
-                    },
                 )
                 AppDestination.About -> AboutRoute(
                     versionName = appVersion,
