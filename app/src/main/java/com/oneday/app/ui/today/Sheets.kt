@@ -1952,6 +1952,12 @@ private fun HsvColorPicker(current: Color, onPick: (Color) -> Unit) {
     }
 }
 
+private data class BuiltinColorChange(
+    val name: String,
+    val fromArgb: Long,
+    val toArgb: Long,
+)
+
 /** Full-screen standalone page for managing categories, entered from the "编辑" action. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -1966,10 +1972,12 @@ fun CategoryManageScreen(
     var ordered by remember { mutableStateOf(events.selectableEvents().sortedBy { it.sortOrder }) }
     var confirmResetColors by remember { mutableStateOf(false) }
     val defaultColors = remember { DEFAULT_EVENTS.associateBy { it.id } }
-    val changedBuiltinCount = remember(events) {
-        events.count { event ->
+    val changedBuiltins = remember(events) {
+        events.mapNotNull { event ->
             val def = defaultColors[event.id]
-            def != null && def.id != PENDING_EVENT_ID && event.colorArgb != def.colorArgb
+            if (def != null && def.id != PENDING_EVENT_ID && event.colorArgb != def.colorArgb) {
+                BuiltinColorChange(event.name, event.colorArgb, def.colorArgb)
+            } else null
         }
     }
     var draggingId by remember { mutableStateOf<String?>(null) }
@@ -2018,15 +2026,16 @@ fun CategoryManageScreen(
                     fontWeight = FontWeight.ExtraBold,
                     modifier = Modifier.weight(1f),
                 )
-                AuxButton(
+                Text(
                     text = "恢复默认配色",
-                    tone = AuxButtonTone.Soft,
-                    height = 40.dp,
-                    contentPadding = PaddingValues(horizontal = 12.dp),
-                    onClick = {
-                        if (changedBuiltinCount == 0) onResetDefaultColors()
-                        else confirmResetColors = true
-                    },
+                    color = OneDayColors.Primary,
+                    fontSize = 14.sp,
+                    modifier = Modifier
+                        .clickable {
+                            if (changedBuiltins.isEmpty()) onResetDefaultColors()
+                            else confirmResetColors = true
+                        }
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
                 )
             }
             Box(Modifier.fillMaxWidth().height(0.5.dp).background(OneDayColors.Border))
@@ -2209,12 +2218,65 @@ fun CategoryManageScreen(
                 )
             },
             text = {
-                Text(
-                    text = "将把 $changedBuiltinCount 项内建分类的颜色恢复为默认配色，名称、排序与自定义分类不变；历史记录的颜色会同步更新。",
-                    color = OneDayColors.InkSoft,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp,
-                )
+                Column {
+                    Text(
+                        text = "将把 ${changedBuiltins.size} 项内建分类的颜色恢复为默认配色，名称、排序与自定义分类不变；历史记录的颜色会同步更新。",
+                        color = OneDayColors.InkSoft,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 260.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        for (change in changedBuiltins) {
+                            val fromColor = Color(change.fromArgb.toInt())
+                            val toColor = Color(change.toArgb.toInt())
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(OneDayColors.Field)
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(14.dp)
+                                        .clip(CircleShape)
+                                        .background(fromColor)
+                                        .border(1.dp, OneDayColors.InkSoft.copy(alpha = 0.25f), CircleShape),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = change.name,
+                                    color = OneDayColors.Ink,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Spacer(Modifier.weight(1f))
+                                Text(
+                                    text = "${formatColorHex(fromColor)} → ${formatColorHex(toColor)}",
+                                    color = OneDayColors.Muted,
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Box(
+                                    Modifier
+                                        .size(14.dp)
+                                        .clip(CircleShape)
+                                        .background(toColor)
+                                        .border(1.dp, OneDayColors.InkSoft.copy(alpha = 0.25f), CircleShape),
+                                )
+                            }
+                        }
+                    }
+                }
             },
             confirmButton = {
                 AuxButton(
