@@ -810,7 +810,7 @@ private fun TimerDock(
                     text = "完成",
                     color = Color.White,
                     fontSize = 15.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
+                    fontWeight = FontWeight.Normal,
                 )
             }
         }
