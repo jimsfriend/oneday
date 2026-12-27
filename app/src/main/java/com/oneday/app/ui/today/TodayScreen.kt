@@ -42,7 +42,6 @@ import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -740,7 +739,7 @@ private fun TimerDock(
         // Breathing halo behind the button.
         Box(
             Modifier
-                .size(width = 204.dp, height = 62.dp)
+                .size(width = 190.dp, height = 62.dp)
                 .graphicsLayer {
                     scaleX = ringScale
                     scaleY = ringScale
@@ -755,7 +754,7 @@ private fun TimerDock(
                     scaleY = pressScale
                 }
                 .shadow(14.dp, shape, clip = false)
-                .size(width = 204.dp, height = 62.dp)
+                .size(width = 190.dp, height = 62.dp)
                 .clip(shape)
                 .background(
                     Brush.horizontalGradient(
@@ -778,12 +777,12 @@ private fun TimerDock(
                 horizontalArrangement = Arrangement.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Timer,
+                    imageVector = Icons.Rounded.Flag,
                     contentDescription = null,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(19.dp),
                     tint = Color.White,
                 )
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(8.dp))
                 Text(
                     text = formatElapsed(elapsedSec.toLong() * 1000L),
                     color = Color.White,
@@ -791,21 +790,14 @@ private fun TimerDock(
                     fontWeight = FontWeight.ExtraBold,
                     fontFamily = FontFamily.Monospace,
                 )
-                Spacer(Modifier.width(11.dp))
+                Spacer(Modifier.width(12.dp))
                 Box(
                     Modifier
                         .width(1.dp)
                         .height(22.dp)
                         .background(Color.White.copy(alpha = 0.45f)),
                 )
-                Spacer(Modifier.width(11.dp))
-                Icon(
-                    imageVector = Icons.Rounded.Flag,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = Color.White,
-                )
-                Spacer(Modifier.width(5.dp))
+                Spacer(Modifier.width(12.dp))
                 Text(
                     text = "完成",
                     color = Color.White,
