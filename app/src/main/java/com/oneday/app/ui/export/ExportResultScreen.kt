@@ -56,9 +56,9 @@ fun ExportResultRoute(
     onBack: () -> Unit,
     onShare: () -> Unit,
 ) {
-    val columnWidths = listOf(96.dp, 108.dp, 76.dp, 104.dp, 220.dp)
+    val columnWidths = listOf(148.dp, 148.dp, 104.dp, 220.dp, 76.dp)
     val totalWidth = columnWidths.reduce { acc, w -> acc + w }
-    val headers = listOf("日期", "时间段", "时长", "分类", "说明")
+    val headers = listOf("开始日期时间", "结束日期时间", "分类", "说明", "时长")
 
     Column(
         modifier = Modifier
@@ -143,14 +143,7 @@ fun ExportResultRoute(
                             )
                         }
                         outcome.rows.forEachIndexed { index, row ->
-                            val cells = listOf(
-                                row.cells.getOrNull(0).orEmpty(),
-                                listOfNotNull(row.cells.getOrNull(1), row.cells.getOrNull(2))
-                                    .joinToString(" – "),
-                                row.cells.getOrNull(3).orEmpty(),
-                                row.cells.getOrNull(4).orEmpty(),
-                                row.cells.getOrNull(5).orEmpty(),
-                            )
+                            val cells = List(headers.size) { i -> row.cells.getOrNull(i).orEmpty() }
                             val rowBg = if (index % 2 == 1) OneDayColors.Field else OneDayColors.Sheet
                             val catTint = row.colorArgb?.let { tint(it, 0.20f) }
                             Row(
@@ -161,11 +154,11 @@ fun ExportResultRoute(
                                 verticalAlignment = Alignment.Top,
                             ) {
                                 cells.forEachIndexed { i, text ->
-                                    val tinted = i == 3 && catTint != null
+                                    val tinted = i == 2 && catTint != null
                                     Text(
                                         text = text,
                                         color = when {
-                                            row.muted && i == 3 -> OneDayColors.Muted
+                                            row.muted && i == 2 -> OneDayColors.Muted
                                             tinted -> OneDayColors.Ink
                                             else -> OneDayColors.InkSoft
                                         },

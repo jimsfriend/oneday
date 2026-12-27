@@ -10,13 +10,13 @@ import java.util.zip.ZipOutputStream
 
 /**
  * Writes an [ExportReport] as a real .xlsx spreadsheet using only the JDK's zip/XML APIs, so no
- * third-party dependency is needed. One worksheet, one row per recorded interval, with a frozen
- * styled header, auto-filter, column widths and a light tint of the category colour on the 分类
- * column.
+ * third-party dependency is needed. One worksheet, one row per stored clip (cross-midnight clips
+ * are kept whole), with a frozen styled header, auto-filter, column widths and a light tint of
+ * the category colour on the 分类 column.
  */
 object XlsxExporter {
-    private val HEADER = listOf("日期", "开始", "结束", "时长", "分类", "说明")
-    private val COL_WIDTHS = listOf(15, 9, 9, 12, 22, 52)
+    private val HEADER = listOf("开始日期时间", "结束日期时间", "分类", "说明", "时长")
+    private val COL_WIDTHS = listOf(20, 20, 22, 52, 12)
     private const val HEADER_FILL = "7B2FF7"
     private const val ZEBRA_FILL = "F8F5FC"
     private const val BORDER_COLOR = "E8DFF2"
@@ -24,22 +24,23 @@ object XlsxExporter {
     private const val MUTED = "6B5A86"
 
     fun rows(report: ExportReport): List<ExportRow> {
-        val result = ArrayList<ExportRow>()
-        for (day in report.days) {
-            for (entry in day.entries) {
-                val bounds = entry.timeRange.split(" – ", limit = 2)
-                val start = bounds.getOrNull(0).orEmpty()
-                val end = bounds.getOrNull(1).orEmpty()
-                val categories = if (entry.undefined) "未记录" else entry.categories.joinToString("、") { it.name }
-                val color = entry.categories.firstOrNull()?.colorArgb?.toInt()
-                result.add(
-                    ExportRow(
-                        cells = listOf(day.date.toString(), start, end, entry.duration, categories, entry.note),
-                        colorArgb = if (entry.undefined) null else color,
-                        muted = entry.undefined,
+        val result = ArrayList<ExportRow>(report.entries.size)
+        for (entry in report.entries) {
+            val categories = if (entry.undefined) "未记录" else entry.categories.joinToString("、") { it.name }
+            val color = entry.categories.firstOrNull()?.colorArgb?.toInt()
+            result.add(
+                ExportRow(
+                    cells = listOf(
+                        entry.startTime,
+                        entry.endTime,
+                        categories,
+                        entry.note,
+                        entry.duration,
                     ),
-                )
-            }
+                    colorArgb = if (entry.undefined) null else color,
+                    muted = entry.undefined,
+                ),
+            )
         }
         return result
     }
@@ -148,7 +149,7 @@ object XlsxExporter {
             row.cells.forEachIndexed { c, text ->
                 if (text.isEmpty()) return@forEachIndexed
                 val col = 'A' + c
-                val cellStyle = if (c == 4 && style >= 4) style else if (style == 3 && c == 4) 3 else if (style == 2) 2 else 1
+                val cellStyle = if (c == 2 && style >= 4) style else if (style == 3 && c == 2) 3 else if (style == 2) 2 else 1
                 append("""<c r="$col$r" s="$cellStyle" t="inlineStr"><is><t xml:space="preserve">${escape(text)}</t></is></c>""")
             }
             append("</row>")

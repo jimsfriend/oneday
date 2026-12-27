@@ -96,7 +96,7 @@ fun ExportRoute(
                 .padding(horizontal = 20.dp, vertical = 10.dp),
         ) {
             Text(
-                text = "选择起止日期生成这段时间日志的 Excel 表格",
+                text = "选择起止日期生成 Excel 表格，跨天记录保持单行不拆分",
                 color = OneDayColors.Muted,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
