@@ -115,6 +115,7 @@ object XlsxExporter {
             append("""<xf numFmtId="0" fontId="3" fillId="${4 + i}" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>""")
         }
         append("</cellXfs>")
+        append("""<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>""")
         append("</styleSheet>")
     }
 

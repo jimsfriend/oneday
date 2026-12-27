@@ -62,7 +62,7 @@ fun ExportResultRoute(
     onSave: () -> Unit,
     onShare: () -> Unit,
 ) {
-    val columnWidths = listOf(96.dp, 108.dp, 64.dp, 104.dp, 220.dp)
+    val columnWidths = listOf(96.dp, 108.dp, 76.dp, 104.dp, 220.dp)
     val totalWidth = columnWidths.reduce { acc, w -> acc + w }
     val headers = listOf("日期", "时间段", "时长", "分类", "说明")
 
@@ -159,6 +159,7 @@ fun ExportResultRoute(
                                 row.cells.getOrNull(5).orEmpty(),
                             )
                             val rowBg = if (index % 2 == 1) OneDayColors.Field else OneDayColors.Sheet
+                            val catTint = row.colorArgb?.let { tint(it, 0.20f) }
                             Row(
                                 modifier = Modifier
                                     .width(totalWidth)
@@ -167,21 +168,22 @@ fun ExportResultRoute(
                                 verticalAlignment = Alignment.Top,
                             ) {
                                 cells.forEachIndexed { i, text ->
-                                    val tint = if (i == 3) row.colorArgb?.let { Color(it) } else null
+                                    val tinted = i == 3 && catTint != null
                                     Text(
                                         text = text,
                                         color = when {
                                             row.muted && i == 3 -> OneDayColors.Muted
-                                            tint != null -> tint
+                                            tinted -> OneDayColors.Ink
                                             else -> OneDayColors.InkSoft
                                         },
                                         fontSize = 11.5.sp,
-                                        fontWeight = if (i == 3 && tint != null) FontWeight.Bold else FontWeight.Normal,
+                                        fontWeight = if (tinted) FontWeight.Bold else FontWeight.Normal,
                                         maxLines = 3,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier
                                             .width(columnWidths[i])
-                                            .padding(horizontal = 8.dp),
+                                            .background(if (tinted) catTint!! else Color.Transparent)
+                                            .padding(horizontal = 8.dp, vertical = 2.dp),
                                     )
                                 }
                             }
@@ -221,4 +223,13 @@ fun ExportResultRoute(
             )
         }
     }
+}
+
+/** Matches the light category tint used by XlsxExporter so dark ink stays readable. */
+private fun tint(argb: Int, ratio: Float): Color {
+    val r = (argb ushr 16) and 0xFF
+    val g = (argb ushr 8) and 0xFF
+    val b = argb and 0xFF
+    fun mix(v: Int) = (v + (255 - v) * (1f - ratio)).toInt().coerceIn(0, 255)
+    return Color((0xFF shl 24) or (mix(r) shl 16) or (mix(g) shl 8) or mix(b))
 }
