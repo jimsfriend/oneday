@@ -2259,16 +2259,19 @@ private fun CategoryDialog(
         mutableStateOf(Color(initialTag?.colorArgb ?: FLAT_PALETTE_COLORS.first()))
     }
     var hexInput by remember(initialTag?.id) { mutableStateOf(formatColorHex(color)) }
-    var colorPickerOpen by remember(initialTag?.id) { mutableStateOf(false) }
+    var pickerExpanded by remember(initialTag?.id) { mutableStateOf(true) }
+    fun selectColor(next: Color) {
+        color = next
+        hexInput = formatColorHex(next)
+    }
     Dialog(
-        onDismissRequest = { if (!colorPickerOpen) onDismiss() },
+        onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             Column(
                 modifier = Modifier
-                    .align(if (colorPickerOpen) Alignment.TopCenter else Alignment.Center)
-                    .then(if (colorPickerOpen) Modifier.statusBarsPadding().padding(top = 18.dp) else Modifier)
+                    .align(Alignment.Center)
                     .padding(horizontal = 26.dp)
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
@@ -2327,20 +2330,47 @@ private fun CategoryDialog(
                         value = hexInput,
                         onValueChange = { text ->
                             hexInput = text
-                            parseColorHex(text)?.let { color = it }
+                            parseColorHex(text)?.let { selectColor(it) }
                         },
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "色板",
+                        text = if (pickerExpanded) "收起" else "选色",
                         color = OneDayColors.Primary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier
-                            .clickable { colorPickerOpen = true }
+                            .clickable { pickerExpanded = !pickerExpanded }
                             .padding(horizontal = 4.dp, vertical = 4.dp),
                     )
+                }
+                if (pickerExpanded) {
+                    Spacer(Modifier.height(12.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        for (row in FLAT_PALETTE_COLORS.chunked(6)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                for (argb in row) {
+                                    val selected = color.toArgb().toLong() and 0xFFFFFFFFL == argb
+                                    Box(
+                                        Modifier
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(argb))
+                                            .then(
+                                                if (selected) Modifier.border(2.dp, OneDayColors.Ink, CircleShape) else Modifier
+                                            )
+                                            .clickable { selectColor(Color(argb)) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    HsvColorPicker(current = color, onPick = { selectColor(it) })
                 }
                 Spacer(Modifier.height(16.dp))
                 Row(
@@ -2385,128 +2415,6 @@ private fun CategoryDialog(
                         contentPadding = PaddingValues(horizontal = 6.dp),
                     )
                 }
-            }
-
-            if (colorPickerOpen) {
-                // In-window scrim + floating card: the picker sits over the still-open edit
-                // form (pushed to the top) instead of opening a second dialog, so nothing closes.
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.24f))
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) { colorPickerOpen = false },
-                )
-                ColorPickerCard(
-                    initial = color,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(start = 26.dp, end = 26.dp, bottom = 18.dp),
-                    onDismiss = { colorPickerOpen = false },
-                    onConfirm = {
-                        color = it
-                        hexInput = formatColorHex(it)
-                        colorPickerOpen = false
-                    },
-                )
-            }
-        }
-    }
-}
-
-/** Floating colour picker card: preset swatches plus the HSV picker. */
-@Composable
-private fun ColorPickerCard(
-    initial: Color,
-    modifier: Modifier = Modifier,
-    onDismiss: () -> Unit,
-    onConfirm: (Color) -> Unit,
-) {
-    var picked by remember { mutableStateOf(initial) }
-    var hexInput by remember { mutableStateOf(formatColorHex(initial)) }
-    fun selectColor(color: Color) {
-        picked = color
-        hexInput = formatColorHex(color)
-    }
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .shadow(12.dp, RoundedCornerShape(12.dp))
-            .clip(RoundedCornerShape(12.dp))
-            .background(OneDayColors.Sheet)
-            .padding(horizontal = 22.dp, vertical = 18.dp),
-    ) {
-        Text(
-            text = "选择颜色",
-            color = OneDayColors.Ink,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.ExtraBold,
-        )
-        Spacer(Modifier.height(12.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(OneDayColors.Field)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                Modifier
-                    .size(30.dp)
-                    .clip(CircleShape)
-                    .background(picked)
-                    .border(1.dp, OneDayColors.InkSoft.copy(alpha = 0.25f), CircleShape),
-            )
-            Spacer(Modifier.width(10.dp))
-            HexColorField(
-                value = hexInput,
-                onValueChange = { text ->
-                    hexInput = text
-                    parseColorHex(text)?.let { selectColor(it) }
-                },
-                modifier = Modifier.weight(1f),
-            )
-        }
-        Spacer(Modifier.height(12.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            for (row in FLAT_PALETTE_COLORS.chunked(6)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    for (argb in row) {
-                        val selected = picked.toArgb().toLong() and 0xFFFFFFFFL == argb
-                        Box(
-                            Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(Color(argb))
-                                .then(
-                                    if (selected) Modifier.border(2.dp, OneDayColors.Ink, CircleShape) else Modifier
-                                )
-                                .clickable { selectColor(Color(argb)) },
-                        )
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-        HsvColorPicker(current = picked, onPick = { selectColor(it) })
-        Spacer(Modifier.height(14.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = onDismiss, modifier = Modifier.weight(1f)) {
-                Text("取消", color = OneDayColors.Muted, fontSize = 15.sp)
-            }
-            TextButton(onClick = { onConfirm(picked) }, modifier = Modifier.weight(1f)) {
-                Text("确定", color = OneDayColors.PrimaryDark, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
