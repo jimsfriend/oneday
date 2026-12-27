@@ -172,12 +172,10 @@ fun SearchRoute(
         hits.isEmpty() -> "没有找到包含「$submittedQuery」的记录"
         activeHit != null -> {
             val day = Instant.ofEpochMilli(activeHit.startMillis).atZone(zone)
-            val names = activeSegment?.displayEvents(eventById)
-                ?.joinToString("·") { it.name }
-                .orEmpty()
+            val name = activeSegment?.displayEvent(eventById)?.name.orEmpty()
             val range = formatRange(activeHit.startMillis, activeHit.endMillis, zone)
             val prefix = "${day.monthValue}月${day.dayOfMonth}日 $range"
-            if (names.isEmpty()) prefix else "$prefix · $names"
+            if (name.isEmpty()) prefix else "$prefix · $name"
         }
         else -> ""
     }

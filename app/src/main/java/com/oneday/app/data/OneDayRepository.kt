@@ -42,25 +42,11 @@ class OneDayRepository(private val db: OneDayDatabase) : TimelineStore {
 
     override val timeline: Flow<TimelineData> = combine(
         dao.observeSegments(),
-        dao.observeSegmentEvents(),
         dao.observeEventTypes(),
-    ) { segmentEntities, refs, eventEntities ->
-        val refsBySegment = refs.groupBy { it.segmentId }
+    ) { segmentEntities, eventEntities ->
         val eventsById = eventEntities.associate { it.id to it.toDomain() }
         TimelineData(
-            segments = segmentEntities.map { entity ->
-                val segmentRefs = refsBySegment[entity.id].orEmpty()
-                TimeSegment(
-                    id = entity.id,
-                    startMillis = entity.startMillis,
-                    endMillis = entity.endMillis,
-                    eventIds = segmentRefs.map { it.eventId },
-                    note = entity.note,
-                    createdAt = entity.createdAt,
-                    updatedAt = entity.updatedAt,
-                    eventSnapshots = segmentRefs.map { ref -> ref.toSnapshot(eventsById[ref.eventId]) },
-                )
-            },
+            segments = segmentEntities.map { entity -> entity.toTimeSegment(eventsById) },
             events = eventEntities.map { it.toDomain() },
         )
     }
@@ -100,24 +86,8 @@ class OneDayRepository(private val db: OneDayDatabase) : TimelineStore {
                             note = segment.note,
                             createdAt = segment.createdAt,
                             updatedAt = segment.updatedAt,
-                        )
+                        ).withCategory(segment.eventId)
                     )
-                    if (segment.eventIds.isNotEmpty()) {
-                        val snapshots = snapshotMap()
-                        dao.insertSegmentEvents(
-                            segment.eventIds.mapIndexed { position, eventId ->
-                                val snap = snapshots[eventId]
-                                SegmentEventEntity(
-                                    segmentId = segment.id,
-                                    eventId = eventId,
-                                    position = position,
-                                    name = snap?.name.orEmpty(),
-                                    colorArgb = snap?.colorArgb ?: 0L,
-                                    iconKey = snap?.iconKey.orEmpty(),
-                                )
-                            }
-                        )
-                    }
                 }
             }
             // One-time repair: a pre-recorded future clip could leave the only live tail
@@ -140,7 +110,7 @@ class OneDayRepository(private val db: OneDayDatabase) : TimelineStore {
         liveId: String,
         newLiveId: String,
         cutAt: Long,
-        eventIds: List<String>,
+        eventId: String?,
         note: String,
         nowMillis: Long,
     ): Boolean = db.withTransaction {
@@ -153,7 +123,7 @@ class OneDayRepository(private val db: OneDayDatabase) : TimelineStore {
                 endMillis = cutAt,
                 note = note,
                 updatedAt = nowMillis,
-            )
+            ).withCategory(eventId)
         )
         dao.insertSegment(
             SegmentEntity(
@@ -165,7 +135,6 @@ class OneDayRepository(private val db: OneDayDatabase) : TimelineStore {
                 updatedAt = nowMillis,
             )
         )
-        replaceEvents(liveId, eventIds)
         true
     }
 
@@ -182,24 +151,12 @@ class OneDayRepository(private val db: OneDayDatabase) : TimelineStore {
         }
         // The sealed clip is the time the user just recorded: if it had no category yet, tag
         // it with the system "待补充" placeholder so the timeline shows it as 待编辑.
-        val liveRefs = dao.getSegmentRefs(live.id)
-        if (liveRefs.isEmpty() && live.note.isBlank()) {
-            val pendSnap = snapshotMap()[PENDING_EVENT_ID]
-                ?: EventSnapshot(PENDING_EVENT_ID, PENDING_EVENT.name, PENDING_EVENT.colorArgb, PENDING_EVENT.iconKey)
-            dao.insertSegmentEvents(
-                listOf(
-                    SegmentEventEntity(
-                        segmentId = live.id,
-                        eventId = PENDING_EVENT_ID,
-                        position = 0,
-                        name = pendSnap.name,
-                        colorArgb = pendSnap.colorArgb,
-                        iconKey = pendSnap.iconKey,
-                    )
-                )
-            )
+        val sealed = if (live.eventId == null && live.note.isBlank()) {
+            live.copy(endMillis = nowMillis, updatedAt = nowMillis).withCategory(PENDING_EVENT_ID)
+        } else {
+            live.copy(endMillis = nowMillis, updatedAt = nowMillis)
         }
-        dao.updateSegment(live.copy(endMillis = nowMillis, updatedAt = nowMillis))
+        dao.updateSegment(sealed)
         val newId = "live-${UUID.randomUUID()}"
         dao.insertSegment(
             SegmentEntity(
@@ -209,21 +166,7 @@ class OneDayRepository(private val db: OneDayDatabase) : TimelineStore {
                 note = "",
                 createdAt = nowMillis,
                 updatedAt = nowMillis,
-            )
-        )
-        val snap = snapshotMap()[PENDING_EVENT_ID]
-            ?: EventSnapshot(PENDING_EVENT_ID, PENDING_EVENT.name, PENDING_EVENT.colorArgb, PENDING_EVENT.iconKey)
-        dao.insertSegmentEvents(
-            listOf(
-                SegmentEventEntity(
-                    segmentId = newId,
-                    eventId = PENDING_EVENT_ID,
-                    position = 0,
-                    name = snap.name,
-                    colorArgb = snap.colorArgb,
-                    iconKey = snap.iconKey,
-                )
-            )
+            ).withCategory(PENDING_EVENT_ID)
         )
         true
     }
@@ -238,25 +181,21 @@ class OneDayRepository(private val db: OneDayDatabase) : TimelineStore {
             val end = segment.endOr(nowMillis)
             if (at <= segment.startMillis || at >= end) return@withTransaction false
 
-            val refs = dao.getSegmentRefs(segmentId)
             dao.updateSegment(segment.copy(endMillis = at, updatedAt = nowMillis))
             dao.insertSegment(
                 SegmentEntity(
                     id = newId,
                     startMillis = at,
                     endMillis = segment.endMillis,
+                    eventId = segment.eventId,
+                    categoryName = segment.categoryName,
+                    categoryColorArgb = segment.categoryColorArgb,
+                    categoryIconKey = segment.categoryIconKey,
                     note = segment.note,
                     createdAt = nowMillis,
                     updatedAt = nowMillis,
                 )
             )
-            if (refs.isNotEmpty()) {
-                dao.insertSegmentEvents(
-                    refs.mapIndexed { index, ref ->
-                        ref.copy(segmentId = newId, position = index)
-                    }
-                )
-            }
             true
         }
 
@@ -280,7 +219,7 @@ class OneDayRepository(private val db: OneDayDatabase) : TimelineStore {
         }
         for (i in entries.indices) {
             val entry = entries[i]
-            val contentError = validateRecordedContent(entry.eventIds, entry.note)
+            val contentError = validateRecordedContent(entry.eventId, entry.note)
             if (contentError != null) return@withTransaction contentError
             if (entry.endMillis - entry.startMillis < MIN_SEGMENT_DURATION_MS) {
                 return@withTransaction "每段不能为空"
@@ -310,16 +249,14 @@ class OneDayRepository(private val db: OneDayDatabase) : TimelineStore {
                 dao.updateSegment(next.copy(startMillis = newEnd, updatedAt = nowMillis))
             }
             val first = entries.first()
-            dao.clearSegmentEvents(original.id)
             dao.updateSegment(
                 original.copy(
                     startMillis = first.startMillis,
                     endMillis = first.endMillis,
                     note = first.note.trim(),
                     updatedAt = nowMillis,
-                )
+                ).withCategory(first.eventId)
             )
-            replaceEvents(original.id, first.eventIds)
             for (entry in entries.drop(1)) {
                 val id = UUID.randomUUID().toString()
                 dao.insertSegment(
@@ -330,9 +267,8 @@ class OneDayRepository(private val db: OneDayDatabase) : TimelineStore {
                         note = entry.note.trim(),
                         createdAt = nowMillis,
                         updatedAt = nowMillis,
-                    )
+                    ).withCategory(entry.eventId)
                 )
-                replaceEvents(id, entry.eventIds)
             }
             if (liveOriginal) {
                 // Splitting the live tail keeps exactly one live clip starting at newEnd.
@@ -359,9 +295,8 @@ class OneDayRepository(private val db: OneDayDatabase) : TimelineStore {
                         note = entry.note.trim(),
                         createdAt = nowMillis,
                         updatedAt = nowMillis,
-                    )
+                    ).withCategory(entry.eventId)
                 )
-                replaceEvents(id, entry.eventIds)
             }
         }
         null
@@ -369,14 +304,14 @@ class OneDayRepository(private val db: OneDayDatabase) : TimelineStore {
 
     override suspend fun editClipRange(
         segmentId: String,
-        eventIds: List<String>,
+        eventId: String?,
         note: String,
         newStart: Long,
         newEnd: Long?,
         nowMillis: Long,
     ): String? = db.withTransaction {
         val cleanNote = note.trim()
-        val contentError = validateRecordedContent(eventIds, cleanNote)
+        val contentError = validateRecordedContent(eventId, cleanNote)
         if (contentError != null) return@withTransaction contentError
         val original = dao.getSegments().firstOrNull { it.id == segmentId }
             ?: return@withTransaction "时间段不存在"
@@ -391,8 +326,8 @@ class OneDayRepository(private val db: OneDayDatabase) : TimelineStore {
                 }
                 dao.updateSegment(
                     original.copy(startMillis = newStart, note = cleanNote, updatedAt = nowMillis)
+                        .withCategory(eventId)
                 )
-                replaceEvents(original.id, eventIds)
                 return@withTransaction null
             }
             if (newEnd > nowMillis) return@withTransaction "持续中的时间段不能延伸到未来"
@@ -406,9 +341,8 @@ class OneDayRepository(private val db: OneDayDatabase) : TimelineStore {
                     endMillis = newEnd,
                     note = cleanNote,
                     updatedAt = nowMillis,
-                )
+                ).withCategory(eventId)
             )
-            replaceEvents(original.id, eventIds)
             // The time between newEnd and now stays uncovered; a fresh live tail resumes at now.
             dao.insertSegment(
                 SegmentEntity(
@@ -433,9 +367,8 @@ class OneDayRepository(private val db: OneDayDatabase) : TimelineStore {
                 endMillis = targetEnd,
                 note = cleanNote,
                 updatedAt = nowMillis,
-            )
+            ).withCategory(eventId)
         )
-        replaceEvents(original.id, eventIds)
         // Time dragged away from either end becomes a stored "待编辑" clip (purple dashed, ready
         // to refill or clear), never an uncategorized hole. Only fully adjacent fringes qualify.
         insertPendingEditFringe(original.startMillis, newStart, nowMillis)
@@ -535,14 +468,14 @@ class OneDayRepository(private val db: OneDayDatabase) : TimelineStore {
      */
     override suspend fun editSegment(
         segmentId: String,
-        eventIds: List<String>,
+        eventId: String?,
         note: String,
         newStart: Long,
         newEnd: Long?,
         nowMillis: Long,
         zone: ZoneId,
     ): String? = db.withTransaction {
-        val contentError = validateRecordedContent(eventIds, note)
+        val contentError = validateRecordedContent(eventId, note)
         if (contentError != null) return@withTransaction contentError
         val segments = dao.getSegments()
         val index = segments.indexOfFirst { it.id == segmentId }
@@ -555,7 +488,6 @@ class OneDayRepository(private val db: OneDayDatabase) : TimelineStore {
                 id = entity.id,
                 startMillis = entity.startMillis,
                 endMillis = entity.endMillis,
-                eventIds = emptyList(),
                 note = entity.note,
                 createdAt = entity.createdAt,
                 updatedAt = entity.updatedAt,
@@ -600,8 +532,7 @@ class OneDayRepository(private val db: OneDayDatabase) : TimelineStore {
             }
             updated = updated.copy(endMillis = newEnd)
         }
-        updated = updated.copy(note = note)
-        replaceEvents(segmentId, eventIds)
+        updated = updated.copy(note = note).withCategory(eventId)
         dao.updateSegment(updated)
         null
     }
@@ -651,54 +582,11 @@ class OneDayRepository(private val db: OneDayDatabase) : TimelineStore {
         changed
     }
 
-    /** Merges a contiguous run of selected clips. Returns the surviving (leftmost) id. */
-    suspend fun mergeSegments(ids: List<String>, nowMillis: Long): String? = db.withTransaction {
-        val distinctIds = ids.distinct()
-        if (distinctIds.size < 2) return@withTransaction null
-        val segments = dao.getSegments()
-        val selected = segments.withIndex()
-            .filter { it.value.id in distinctIds }
-            .sortedBy { it.index }
-        if (selected.size != distinctIds.size) return@withTransaction null
-        if (selected.last().index - selected.first().index + 1 != selected.size) return@withTransaction null
-
-        val first = selected.first().value
-        val mergedRefs = LinkedHashMap<String, SegmentEventEntity>()
-        val notes = ArrayList<String>()
-        for ((_, segment) in selected) {
-            dao.getSegmentRefs(segment.id).sortedBy { it.position }
-                .forEach { mergedRefs.putIfAbsent(it.eventId, it) }
-            val trimmed = segment.note.trim()
-            if (trimmed.isNotEmpty() && trimmed !in notes) notes.add(trimmed)
-        }
-
-        val merged = first.copy(
-            endMillis = selected.last().value.endMillis,
-            note = notes.joinToString("\n"),
-            updatedAt = nowMillis,
-        )
-        dao.updateSegment(merged)
-        for (i in 1 until selected.size) {
-            val other = selected[i].value
-            dao.clearSegmentEvents(other.id)
-            dao.deleteSegment(other.id)
-        }
-        dao.clearSegmentEvents(first.id)
-        if (mergedRefs.isNotEmpty()) {
-            dao.insertSegmentEvents(
-                mergedRefs.values.mapIndexed { index, ref ->
-                    ref.copy(segmentId = first.id, position = index)
-                }
-            )
-        }
-        first.id
-    }
-
     /**
      * Merges the selected clips (which may be non-adjacent) into one clip spanning from the
      * earliest selected start to the latest selected end. Every clip in between — recorded or
-     * not — is overwritten and removed; only the selected clips contribute categories/notes
-     * (or just the chosen [sourceId] when categories differ).
+     * not — is overwritten and removed; only the selected clips contribute notes and the
+     * category (or just the chosen [sourceId] when categories differ).
      */
     override suspend fun mergeSegments(
         ids: List<String>,
@@ -725,25 +613,24 @@ class OneDayRepository(private val db: OneDayDatabase) : TimelineStore {
         val covered = segments.filter { it.startMillis < lastEnd && it.endOr(nowMillis) > first.start }
         if (covered.any { it.endMillis == null }) return@withTransaction false
 
-        val mergedRefs = LinkedHashMap<String, SegmentEventEntity>()
+        var mergedCategory: String? = null
         val mergedNotes = ArrayList<String>()
         if (sourceId != null) {
             // Different types: keep the single category + note chosen in the dialog.
             val source = resolved.firstOrNull { it.id == sourceId } ?: return@withTransaction false
-            if (source.stored != null) {
-                val refs = dao.getSegmentRefs(source.id).sortedBy { it.position }
-                refs.forEach { mergedRefs.putIfAbsent(it.eventId, it) }
-                source.stored.note.trim().takeIf { it.isNotEmpty() }?.let { mergedNotes.add(it) }
+            val stored = source.stored
+            if (stored != null) {
+                mergedCategory = stored.eventId
+                stored.note.trim().takeIf { it.isNotEmpty() }?.let { mergedNotes.add(it) }
             }
         } else {
-            // Same type: no dialog — combine the selected clips' categories and notes in time
-            // order. Unselected clips inside the span are overwritten (their data is dropped).
+            // Same type: no dialog — keep that category and combine notes in time order.
+            // Unselected clips inside the span are overwritten (their data is dropped).
             // All-blank ("待编辑") selections merge into one blank "待编辑" clip.
             for (item in resolved) {
-                if (item.stored == null) continue
-                dao.getSegmentRefs(item.id).sortedBy { it.position }
-                    .forEach { mergedRefs.putIfAbsent(it.eventId, it) }
-                val trimmed = item.stored.note.trim()
+                val stored = item.stored ?: continue
+                if (mergedCategory == null) mergedCategory = stored.eventId
+                val trimmed = stored.note.trim()
                 if (trimmed.isNotEmpty() && trimmed !in mergedNotes) mergedNotes.add(trimmed)
             }
         }
@@ -766,19 +653,10 @@ class OneDayRepository(private val db: OneDayDatabase) : TimelineStore {
                 endMillis = lastEnd,
                 note = mergedNotes.joinToString("\n"),
                 updatedAt = nowMillis,
-            )
+            ).withCategory(mergedCategory)
         )
-        dao.clearSegmentEvents(survivorId)
-        if (mergedRefs.isNotEmpty()) {
-            dao.insertSegmentEvents(
-                mergedRefs.values.mapIndexed { index, ref ->
-                    ref.copy(segmentId = survivorId, position = index)
-                },
-            )
-        }
         for (other in covered) {
             if (other.id == survivorId) continue
-            dao.clearSegmentEvents(other.id)
             dao.deleteSegment(other.id)
         }
         true
@@ -804,7 +682,6 @@ class OneDayRepository(private val db: OneDayDatabase) : TimelineStore {
         for (id in ids.distinct()) {
             val segment = dao.getSegment(id) ?: continue
             if (segment.endMillis == null) continue
-            dao.clearSegmentEvents(id)
             val end = segment.endMillis
             // Re-key the clip as a "待编辑" one so clearing is distinguishable from uncovered
             // "（空）" time; the range is unchanged.
@@ -829,20 +706,18 @@ class OneDayRepository(private val db: OneDayDatabase) : TimelineStore {
         for (id in ids.distinct()) {
             val segment = dao.getSegment(id) ?: continue
             if (segment.endMillis == null) continue
-            dao.clearSegmentEvents(id)
             dao.deleteSegment(id)
             count++
         }
         count
     }
 
-    suspend fun setEvents(ids: List<String>, eventIds: List<String>, nowMillis: Long): Int =
+    suspend fun setEvents(ids: List<String>, eventId: String?, nowMillis: Long): Int =
         db.withTransaction {
             var count = 0
             for (id in ids.distinct()) {
                 val segment = dao.getSegment(id) ?: continue
-                replaceEvents(id, eventIds)
-                dao.updateSegment(segment.copy(updatedAt = nowMillis))
+                dao.updateSegment(segment.copy(updatedAt = nowMillis).withCategory(eventId))
                 count++
             }
             count
@@ -920,11 +795,11 @@ class OneDayRepository(private val db: OneDayDatabase) : TimelineStore {
     override suspend fun insertDaySegment(
         startMillis: Long,
         endMillis: Long,
-        eventIds: List<String>,
+        eventId: String?,
         note: String,
         nowMillis: Long,
     ): String? = db.withTransaction {
-        val contentError = validateRecordedContent(eventIds, note)
+        val contentError = validateRecordedContent(eventId, note)
         if (contentError != null) return@withTransaction contentError
         if (endMillis - startMillis < MIN_SEGMENT_DURATION_MS) return@withTransaction "时间段太短"
         val overlaps = dao.getSegments().any { existing ->
@@ -941,20 +816,19 @@ class OneDayRepository(private val db: OneDayDatabase) : TimelineStore {
                 note = note.trim(),
                 createdAt = nowMillis,
                 updatedAt = nowMillis,
-            )
+            ).withCategory(eventId)
         )
-        replaceEvents(id, eventIds)
         null
     }
 
     override suspend fun createClip(
         startMillis: Long,
         endMillis: Long,
-        eventIds: List<String>,
+        eventId: String?,
         note: String,
         nowMillis: Long,
     ): String? = createClips(
-        listOf(ClipSaveEntry(startMillis, endMillis, eventIds, note.trim())),
+        listOf(ClipSaveEntry(startMillis, endMillis, eventId, note.trim())),
         nowMillis,
     )
 
@@ -966,7 +840,7 @@ class OneDayRepository(private val db: OneDayDatabase) : TimelineStore {
         if (entries.isEmpty()) return@withTransaction null
         val ordered = entries.sortedBy { it.startMillis }
         for (entry in ordered) {
-            val contentError = validateRecordedContent(entry.eventIds, entry.note)
+            val contentError = validateRecordedContent(entry.eventId, entry.note)
             if (contentError != null) return@withTransaction contentError
             if (entry.endMillis - entry.startMillis < MIN_SEGMENT_DURATION_MS) {
                 return@withTransaction "时间段不能为空"
@@ -978,33 +852,32 @@ class OneDayRepository(private val db: OneDayDatabase) : TimelineStore {
             }
         }
         var current = dao.getSegments().map {
-            TimeSegment(it.id, it.startMillis, it.endMillis, emptyList(), it.note, it.createdAt, it.updatedAt)
+            TimeSegment(it.id, it.startMillis, it.endMillis, null, it.note, it.createdAt, it.updatedAt)
         }
         for (entry in ordered) {
             val plan = planCreateClip(
                 segments = current,
                 startMillis = entry.startMillis,
                 endMillis = entry.endMillis,
-                eventIds = entry.eventIds,
+                eventId = entry.eventId,
                 note = entry.note.trim(),
                 nowMillis = nowMillis,
                 newId = "clip-${UUID.randomUUID()}",
                 newLiveId = "live-${UUID.randomUUID()}",
             ) ?: return@withTransaction "该时间段已有记录，请调整起止时间"
             plan.liveToDeleteId?.let { id ->
-                dao.clearSegmentEvents(id)
                 dao.deleteSegment(id)
             }
             plan.liveToClose?.let { s ->
-                dao.updateSegment(SegmentEntity(s.id, s.startMillis, s.endMillis, s.note, s.createdAt, s.updatedAt))
+                dao.updateSegment(SegmentEntity(s.id, s.startMillis, s.endMillis, note = s.note, createdAt = s.createdAt, updatedAt = s.updatedAt))
             }
             val created = plan.created
             dao.insertSegment(
-                SegmentEntity(created.id, created.startMillis, created.endMillis, created.note, created.createdAt, created.updatedAt)
+                SegmentEntity(created.id, created.startMillis, created.endMillis, note = created.note, createdAt = created.createdAt, updatedAt = created.updatedAt)
+                    .withCategory(created.eventId)
             )
-            replaceEvents(created.id, created.eventIds)
             plan.newLive?.let { s ->
-                dao.insertSegment(SegmentEntity(s.id, s.startMillis, s.endMillis, s.note, s.createdAt, s.updatedAt))
+                dao.insertSegment(SegmentEntity(s.id, s.startMillis, s.endMillis, note = s.note, createdAt = s.createdAt, updatedAt = s.updatedAt).withCategory(s.eventId))
             }
             current = current.toMutableList().apply {
                 plan.liveToDeleteId?.let { id -> removeAll { it.id == id } }
@@ -1019,52 +892,48 @@ class OneDayRepository(private val db: OneDayDatabase) : TimelineStore {
         null
     }
 
-    private suspend fun replaceEvents(segmentId: String, eventIds: List<String>) {
-        val validIds = dao.getEventTypes().map { it.id }.toSet()
-        val snapshots = snapshotMap()
-        val cleaned = eventIds.filter { it in validIds }.distinct()
-        dao.clearSegmentEvents(segmentId)
-        if (cleaned.isNotEmpty()) {
-            dao.insertSegmentEvents(
-                cleaned.mapIndexed { index, eventId ->
-                    val snap = snapshots[eventId]
-                    SegmentEventEntity(
-                        segmentId = segmentId,
-                        eventId = eventId,
-                        position = index,
-                        name = snap?.name.orEmpty(),
-                        colorArgb = snap?.colorArgb ?: 0L,
-                        iconKey = snap?.iconKey.orEmpty(),
-                    )
-                }
-            )
-        }
+    /** Resolves one category id to its frozen snapshot (name/colour/icon) for storage on a clip. */
+    private suspend fun categorySnapshot(eventId: String?): EventSnapshot? {
+        val id = eventId ?: return null
+        val entity = dao.getEventTypeById(id) ?: return null
+        return EventSnapshot(entity.id, entity.name, entity.colorArgb, entity.iconKey)
     }
 
-    private suspend fun snapshotMap(): Map<String, EventSnapshot> =
-        dao.getAllEventTypes().associate { entity ->
-            entity.id to EventSnapshot(entity.id, entity.name, entity.colorArgb, entity.iconKey)
-        }
+    /** Attaches a category to this row, freezing its current name/colour/icon as the clip's snapshot. */
+    private suspend fun SegmentEntity.withCategory(eventId: String?): SegmentEntity {
+        val snap = categorySnapshot(eventId)
+        return copy(
+            eventId = snap?.id,
+            categoryName = snap?.name.orEmpty(),
+            categoryColorArgb = snap?.colorArgb ?: 0L,
+            categoryIconKey = snap?.iconKey.orEmpty(),
+        )
+    }
 }
-
-private fun SegmentEventEntity.toSnapshot(fallback: EventType?): EventSnapshot = EventSnapshot(
-    id = eventId,
-    name = name.ifEmpty { fallback?.name.orEmpty() },
-    colorArgb = colorArgb.takeIf { it != 0L } ?: fallback?.colorArgb ?: 0xFF94A3B8L,
-    iconKey = iconKey.ifEmpty { fallback?.iconKey.orEmpty() },
-)
 
 private fun SegmentEntity.endOr(nowMillis: Long): Long = endMillis ?: nowMillis
 
-private fun SegmentEntity.toTimeSegment(): TimeSegment = TimeSegment(
-    id = id,
-    startMillis = startMillis,
-    endMillis = endMillis,
-    eventIds = emptyList(),
-    note = note,
-    createdAt = createdAt,
-    updatedAt = updatedAt,
-)
+private fun SegmentEntity.toTimeSegment(eventsById: Map<String, EventType> = emptyMap()): TimeSegment {
+    val fallback = eventId?.let(eventsById::get)
+    val snapshot = eventId?.let { id ->
+        EventSnapshot(
+            id = id,
+            name = categoryName.ifEmpty { fallback?.name.orEmpty() },
+            colorArgb = categoryColorArgb.takeIf { it != 0L } ?: fallback?.colorArgb ?: 0xFF94A3B8L,
+            iconKey = categoryIconKey.ifEmpty { fallback?.iconKey.orEmpty() },
+        )
+    }
+    return TimeSegment(
+        id = id,
+        startMillis = startMillis,
+        endMillis = endMillis,
+        eventId = eventId,
+        note = note,
+        createdAt = createdAt,
+        updatedAt = updatedAt,
+        eventSnapshot = snapshot,
+    )
+}
 
 private const val KEY_FAMILY_COLORS_V1 = "family_colors_v1"
 private const val KEY_LIVE_FUTURE_FIX_V1 = "live_future_fix_v1"

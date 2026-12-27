@@ -26,14 +26,14 @@ object XlsxExporter {
     fun rows(report: ExportReport): List<ExportRow> {
         val result = ArrayList<ExportRow>(report.entries.size)
         for (entry in report.entries) {
-            val categories = if (entry.undefined) "未记录" else entry.categories.joinToString("、") { it.name }
-            val color = entry.categories.firstOrNull()?.colorArgb?.toInt()
+            val category = if (entry.undefined) "未记录" else entry.category?.name.orEmpty()
+            val color = entry.category?.colorArgb?.toInt()
             result.add(
                 ExportRow(
                     cells = listOf(
                         entry.startTime,
                         entry.endTime,
-                        categories,
+                        category,
                         entry.note,
                         entry.duration,
                     ),

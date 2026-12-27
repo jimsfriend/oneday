@@ -119,7 +119,7 @@ fun minuteOfDay(millis: Long, dayStartMillis: Long): Int =
 
 /** A closed clip with no category and no note: the grey "未定义" gap on the timeline. */
 fun TimeSegment.isUndefined(): Boolean =
-    endMillis != null && eventIds.isEmpty() && note.isBlank()
+    endMillis != null && eventId == null && note.isBlank()
 
 /**
  * A clip kept as a stand-in for "待编辑" time: its content was cleared or dragged away in the
@@ -138,22 +138,22 @@ fun TimeSegment.isPendingEdit(): Boolean =
 
 /** A stored clip with no category and no note. Covered by a merge; distinct from a virtual gap. */
 fun TimeSegment.isUnrecorded(): Boolean =
-    eventIds.isEmpty() && note.isBlank()
+    eventId == null && note.isBlank()
 
 /** True for a clip whose only category is the system "待补充" placeholder (not filled in yet). */
 fun TimeSegment.isPendingPlaceholder(): Boolean =
-    eventIds == listOf(PENDING_EVENT_ID) && note.isBlank()
+    eventId == PENDING_EVENT_ID && note.isBlank()
 
 /** True for any stored or virtual background slot that is waiting to be filled in. */
 fun TimeSegment.isBlankSlot(): Boolean =
     isUndefined() || isPendingPlaceholder() || isPendingEdit()
 
 /**
- * A stored clip must carry at least one category or a non-blank note; truly uncovered time is
+ * A stored clip must carry a category or a non-blank note; truly uncovered time is
  * represented by virtual "（空）" slots and never written to the database.
  */
-fun validateRecordedContent(eventIds: List<String>, note: String): String? =
-    if (eventIds.isEmpty() && note.isBlank()) "请至少选择分类或填写备注" else null
+fun validateRecordedContent(eventId: String?, note: String): String? =
+    if (eventId == null && note.isBlank()) "请至少选择分类或填写备注" else null
 
 /** Clips all segments (including the live tail, whose end is [nowMillis]) to any time window. */
 fun clipsForDay(
@@ -358,7 +358,7 @@ private fun addVirtualSlot(
                 id = id,
                 startMillis = start,
                 endMillis = end,
-                eventIds = emptyList(),
+                eventId = null,
                 note = "",
                 createdAt = start,
                 updatedAt = start,
@@ -502,7 +502,7 @@ fun planCreateClip(
     segments: List<TimeSegment>,
     startMillis: Long,
     endMillis: Long,
-    eventIds: List<String>,
+    eventId: String?,
     note: String,
     nowMillis: Long,
     newId: String,
@@ -514,7 +514,7 @@ fun planCreateClip(
         id = newId,
         startMillis = startMillis,
         endMillis = endMillis,
-        eventIds = eventIds,
+        eventId = eventId,
         note = note,
         createdAt = nowMillis,
         updatedAt = nowMillis,
@@ -526,7 +526,7 @@ fun planCreateClip(
                 id = newLiveId,
                 startMillis = maxOf(nowMillis, endMillis),
                 endMillis = null,
-                eventIds = emptyList(),
+                eventId = null,
                 note = "",
                 createdAt = nowMillis,
                 updatedAt = nowMillis,
@@ -544,7 +544,7 @@ fun planCreateClip(
                     id = newLiveId,
                     startMillis = nowMillis,
                     endMillis = null,
-                    eventIds = emptyList(),
+                    eventId = null,
                     note = "",
                     createdAt = nowMillis,
                     updatedAt = nowMillis,
@@ -564,7 +564,7 @@ fun planCreateClip(
             id = newLiveId,
             startMillis = maxOf(nowMillis, endMillis),
             endMillis = null,
-            eventIds = emptyList(),
+            eventId = null,
             note = "",
             createdAt = nowMillis,
             updatedAt = nowMillis,

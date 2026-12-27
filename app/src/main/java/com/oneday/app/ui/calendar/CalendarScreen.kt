@@ -80,7 +80,7 @@ fun CalendarRoute(
     val anchorMonth = remember { currentMonth }
     fun monthAt(index: Int): YearMonth =
         anchorMonth.plusMonths((index - CALENDAR_CENTER_INDEX).toLong())
-    val frozenSnapshots = remember(segments) { segments.flatMap { it.eventSnapshots } }
+    val frozenSnapshots = remember(segments) { segments.mapNotNull { it.eventSnapshot } }
     val palette = remember(events, frozenSnapshots) {
         (events.map { it.id to Color(it.colorArgb.toInt()) } +
             frozenSnapshots.filter { it.colorArgb != 0L }
@@ -343,7 +343,7 @@ private fun DayCell(
     }
 }
 
-/** Maps every date a segment touches to its event ids, so one clip can colour several days. */
+/** Maps every date a segment touches to the event ids seen that day, so one clip can colour several days. */
 private fun buildDayMarkers(
     segments: List<TimeSegment>,
     nowMillis: Long,
@@ -357,7 +357,7 @@ private fun buildDayMarkers(
         val lastDate = Instant.ofEpochMilli(end).atZone(zone).toLocalDate()
         var guard = 0
         while (!date.isAfter(lastDate) && guard++ < 400) {
-            byDate.getOrPut(date) { LinkedHashSet() }.addAll(segment.eventIds)
+            segment.eventId?.let { byDate.getOrPut(date) { LinkedHashSet() }.add(it) }
             date = date.plusDays(1)
         }
     }

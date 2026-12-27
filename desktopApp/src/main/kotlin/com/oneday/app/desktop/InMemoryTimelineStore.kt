@@ -38,10 +38,10 @@ class InMemoryTimelineStore(
         state.map { data ->
             val byId = data.events.associateBy { it.id }
             val segments = data.segments.map { seg ->
-                if (seg.eventSnapshots.isEmpty() && seg.eventIds.isNotEmpty()) {
+                if (seg.eventSnapshot == null && seg.eventId != null) {
                     seg.copy(
-                        eventSnapshots = seg.eventIds.mapNotNull { id ->
-                            byId[id]?.let { EventSnapshot(it.id, it.name, it.colorArgb, it.iconKey) }
+                        eventSnapshot = byId[seg.eventId]?.let {
+                            EventSnapshot(it.id, it.name, it.colorArgb, it.iconKey)
                         }
                     )
                 } else seg
@@ -60,9 +60,9 @@ class InMemoryTimelineStore(
         }
     }
 
-    private fun cleanEventIds(eventIds: List<String>): List<String> {
+    private fun cleanEventIds(eventId: String?): String? {
         val valid = state.value.events.map { it.id }.toSet()
-        return eventIds.filter { it in valid }.distinct()
+        return eventId?.takeIf { it in valid }
     }
 
     private fun nextPendingEditId(start: Long, end: Long): String {
@@ -76,7 +76,7 @@ class InMemoryTimelineStore(
         liveId: String,
         newLiveId: String,
         cutAt: Long,
-        eventIds: List<String>,
+        eventId: String?,
         note: String,
         nowMillis: Long,
     ): Boolean = mutex.withLock {
@@ -88,7 +88,7 @@ class InMemoryTimelineStore(
 
         val closed = live.copy(
             endMillis = cutAt,
-            eventIds = cleanEventIds(eventIds),
+            eventId = cleanEventIds(eventId),
             note = note,
             updatedAt = nowMillis,
         )
@@ -96,7 +96,7 @@ class InMemoryTimelineStore(
             id = newLiveId,
             startMillis = cutAt,
             endMillis = null,
-            eventIds = emptyList(),
+            eventId = null,
             note = "",
             createdAt = nowMillis,
             updatedAt = nowMillis,
@@ -107,14 +107,14 @@ class InMemoryTimelineStore(
 
     override suspend fun editSegment(
         segmentId: String,
-        eventIds: List<String>,
+        eventId: String?,
         note: String,
         newStart: Long,
         newEnd: Long?,
         nowMillis: Long,
         zone: ZoneId,
     ): String? = mutex.withLock {
-        val contentError = validateRecordedContent(eventIds, note)
+        val contentError = validateRecordedContent(eventId, note)
         if (contentError != null) return@withLock contentError
         val segments = state.value.segments
         val index = segments.indexOfFirst { it.id == segmentId }
@@ -151,7 +151,7 @@ class InMemoryTimelineStore(
         updated[index] = original.copy(
             startMillis = newStart,
             endMillis = if (live) null else (newEnd ?: original.endMillis),
-            eventIds = cleanEventIds(eventIds),
+            eventId = cleanEventIds(eventId),
             note = note,
             updatedAt = nowMillis,
         )
@@ -161,14 +161,14 @@ class InMemoryTimelineStore(
 
     override suspend fun editClipRange(
         segmentId: String,
-        eventIds: List<String>,
+        eventId: String?,
         note: String,
         newStart: Long,
         newEnd: Long?,
         nowMillis: Long,
     ): String? = mutex.withLock {
         val cleanNote = note.trim()
-        val contentError = validateRecordedContent(eventIds, cleanNote)
+        val contentError = validateRecordedContent(eventId, cleanNote)
         if (contentError != null) return@withLock contentError
         val segments = state.value.segments.sortedBy { it.startMillis }
         val index = segments.indexOfFirst { it.id == segmentId }
@@ -185,7 +185,7 @@ class InMemoryTimelineStore(
                 }
                 updated[index] = original.copy(
                     startMillis = newStart,
-                    eventIds = cleanEventIds(eventIds),
+                    eventId = cleanEventIds(eventId),
                     note = cleanNote,
                     updatedAt = nowMillis,
                 )
@@ -199,7 +199,7 @@ class InMemoryTimelineStore(
             updated[index] = original.copy(
                 startMillis = newStart,
                 endMillis = newEnd,
-                eventIds = cleanEventIds(eventIds),
+                eventId = cleanEventIds(eventId),
                 note = cleanNote,
                 updatedAt = nowMillis,
             )
@@ -208,7 +208,7 @@ class InMemoryTimelineStore(
                     id = "live-${UUID.randomUUID()}",
                     startMillis = nowMillis,
                     endMillis = null,
-                    eventIds = emptyList(),
+                    eventId = null,
                     note = "",
                     createdAt = nowMillis,
                     updatedAt = nowMillis,
@@ -225,7 +225,7 @@ class InMemoryTimelineStore(
         updated[index] = original.copy(
             startMillis = newStart,
             endMillis = targetEnd,
-            eventIds = cleanEventIds(eventIds),
+            eventId = cleanEventIds(eventId),
             note = cleanNote,
             updatedAt = nowMillis,
         )
@@ -236,7 +236,7 @@ class InMemoryTimelineStore(
                     id = nextPendingEditId(original.startMillis, newStart),
                     startMillis = original.startMillis,
                     endMillis = newStart,
-                    eventIds = emptyList(),
+                    eventId = null,
                     note = "",
                     createdAt = nowMillis,
                     updatedAt = nowMillis,
@@ -247,7 +247,7 @@ class InMemoryTimelineStore(
                     id = nextPendingEditId(targetEnd, originalEnd),
                     startMillis = targetEnd,
                     endMillis = originalEnd,
-                    eventIds = emptyList(),
+                    eventId = null,
                     note = "",
                     createdAt = nowMillis,
                     updatedAt = nowMillis,
@@ -277,7 +277,7 @@ class InMemoryTimelineStore(
             id = newId,
             startMillis = at,
             endMillis = segment.endMillis,
-            eventIds = segment.eventIds,
+            eventId = segment.eventId,
             note = segment.note,
             createdAt = nowMillis,
             updatedAt = nowMillis,
@@ -335,17 +335,17 @@ class InMemoryTimelineStore(
         val covered = segments.filter { it.startMillis < lastEnd && it.endOr(nowMillis) > first.start }
         if (covered.any { it.endMillis == null }) return@withLock false
 
-        val mergedEventIds = LinkedHashSet<String>()
+        var mergedEventId: String? = null
         val mergedNotes = ArrayList<String>()
         if (sourceId != null) {
             val source = resolved.firstOrNull { it.id == sourceId }?.stored ?: return@withLock false
-            source.eventIds.forEach { mergedEventIds.add(it) }
+            mergedEventId = source.eventId
             source.note.trim().takeIf { it.isNotEmpty() }?.let { mergedNotes.add(it) }
         } else {
             // All-blank ("待编辑") selections merge into one blank "待编辑" clip.
             for (item in resolved) {
                 val stored = item.stored ?: continue
-                stored.eventIds.forEach { mergedEventIds.add(it) }
+                if (mergedEventId == null) mergedEventId = stored.eventId
                 val trimmed = stored.note.trim()
                 if (trimmed.isNotEmpty() && trimmed !in mergedNotes) mergedNotes.add(trimmed)
             }
@@ -355,14 +355,14 @@ class InMemoryTimelineStore(
         val survivor = first.stored?.copy(
             startMillis = first.start,
             endMillis = lastEnd,
-            eventIds = mergedEventIds.toList(),
+            eventId = mergedEventId,
             note = mergedNotes.joinToString("\n"),
             updatedAt = nowMillis,
         ) ?: com.oneday.app.domain.TimeSegment(
             id = survivorId,
             startMillis = first.start,
             endMillis = lastEnd,
-            eventIds = mergedEventIds.toList(),
+            eventId = mergedEventId,
             note = mergedNotes.joinToString("\n"),
             createdAt = nowMillis,
             updatedAt = nowMillis,
@@ -400,7 +400,7 @@ class InMemoryTimelineStore(
         if (liveOriginal && newEnd > nowMillis) return@withLock "持续中的时间段不能延伸到未来"
         for (i in entries.indices) {
             val e = entries[i]
-            val contentError = validateRecordedContent(e.eventIds, e.note)
+            val contentError = validateRecordedContent(e.eventId, e.note)
             if (contentError != null) return@withLock contentError
             if (e.endMillis - e.startMillis < com.oneday.app.domain.MIN_SEGMENT_DURATION_MS) {
                 return@withLock "每段至少保留 1 分钟"
@@ -424,7 +424,7 @@ class InMemoryTimelineStore(
                 id = if (i == 0 && original != null) original.id else "dayfill-${entry.startMillis}-${entry.endMillis}",
                 startMillis = entry.startMillis,
                 endMillis = entry.endMillis,
-                eventIds = cleanEventIds(entry.eventIds),
+                eventId = cleanEventIds(entry.eventId),
                 note = entry.note.trim(),
                 createdAt = if (i == 0 && original != null) original.createdAt else nowMillis,
                 updatedAt = nowMillis,
@@ -434,7 +434,7 @@ class InMemoryTimelineStore(
                 id = "live-${UUID.randomUUID()}",
                 startMillis = newEnd,
                 endMillis = null,
-                eventIds = emptyList(),
+                eventId = null,
                 note = "",
                 createdAt = nowMillis,
                 updatedAt = nowMillis,
@@ -460,11 +460,11 @@ class InMemoryTimelineStore(
     override suspend fun insertDaySegment(
         startMillis: Long,
         endMillis: Long,
-        eventIds: List<String>,
+        eventId: String?,
         note: String,
         nowMillis: Long,
     ): String? = mutex.withLock {
-        val contentError = validateRecordedContent(eventIds, note)
+        val contentError = validateRecordedContent(eventId, note)
         if (contentError != null) return@withLock contentError
         if (endMillis - startMillis < com.oneday.app.domain.MIN_SEGMENT_DURATION_MS) {
             return@withLock "时间段太短"
@@ -479,7 +479,7 @@ class InMemoryTimelineStore(
             id = "dayfill-${startMillis}-${endMillis}",
             startMillis = startMillis,
             endMillis = endMillis,
-            eventIds = cleanEventIds(eventIds),
+            eventId = cleanEventIds(eventId),
             note = note.trim(),
             createdAt = nowMillis,
             updatedAt = nowMillis,
@@ -492,11 +492,11 @@ class InMemoryTimelineStore(
     override suspend fun createClip(
         startMillis: Long,
         endMillis: Long,
-        eventIds: List<String>,
+        eventId: String?,
         note: String,
         nowMillis: Long,
     ): String? = createClips(
-        listOf(ClipSaveEntry(startMillis, endMillis, eventIds, note.trim())),
+        listOf(ClipSaveEntry(startMillis, endMillis, eventId, note.trim())),
         nowMillis,
     )
 
@@ -507,7 +507,7 @@ class InMemoryTimelineStore(
         if (entries.isEmpty()) return@withLock null
         val ordered = entries.sortedBy { it.startMillis }
         for (entry in ordered) {
-            val contentError = validateRecordedContent(entry.eventIds, entry.note)
+            val contentError = validateRecordedContent(entry.eventId, entry.note)
             if (contentError != null) return@withLock contentError
             if (entry.endMillis - entry.startMillis < com.oneday.app.domain.MIN_SEGMENT_DURATION_MS) {
                 return@withLock "时间段至少 1 分钟"
@@ -524,7 +524,7 @@ class InMemoryTimelineStore(
                 segments = current,
                 startMillis = entry.startMillis,
                 endMillis = entry.endMillis,
-                eventIds = cleanEventIds(entry.eventIds),
+                eventId = cleanEventIds(entry.eventId),
                 note = entry.note.trim(),
                 nowMillis = nowMillis,
                 newId = "clip-${java.util.UUID.randomUUID()}",
@@ -580,13 +580,15 @@ class InMemoryTimelineStore(
         val targets = ids.toSet()
         var count = 0
         val updated = state.value.segments.map { segment ->
-            if (segment.id !in targets || segment.endMillis == null) {
+            val existingId = segment.id
+            if (existingId !in targets || segment.endMillis == null) {
                 segment
             } else {
                 count++
                 segment.copy(
                     id = nextPendingEditId(segment.startMillis, segment.endMillis),
-                    eventIds = emptyList(),
+                    eventId = null,
+                    eventSnapshot = null,
                     note = "",
                     updatedAt = nowMillis,
                 )

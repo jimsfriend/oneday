@@ -115,12 +115,11 @@ data class StatsResult(
  * Rules:
  *  - clips are clipped to the period and split across midnight / month boundaries;
  *  - the live tail counts up to [nowMillis];
- *  - a clip tagged with several categories splits its duration evenly between them, so the
- *    sum of all category durations never exceeds the recorded time;
+ *  - every clip has exactly one category, so its whole duration goes to that category;
  *  - clips without any category (unrecorded gaps, note-only clips) are not counted;
- *  - only categories that are currently visible are counted: clips (or per-category shares of a
- *    clip) belonging to hidden / deleted categories are dropped from every total, so totals can
- *    be smaller than the raw recorded time; names/colours always come from the live taxonomy.
+ *  - only categories that are currently visible are counted: clips belonging to hidden /
+ *    deleted categories are dropped from every total, so totals can be smaller than the raw
+ *    recorded time; names/colours always come from the live taxonomy.
  */
 fun computeStats(
     segments: List<TimeSegment>,
@@ -147,8 +146,8 @@ fun computeStats(
         val start = segment.startMillis
         val end = segment.endOr(nowMillis)
         if (end <= rangeStart || start >= rangeEnd || end <= start) continue
-        val displays = segment.displayEvents(liveById).distinctBy { it.id }
-        if (displays.none { it.id in liveVisibleIds }) continue
+        val category = segment.displayEvent(liveById)
+        if (category == null || category.id !in liveVisibleIds) continue
         val segStart = maxOf(start, rangeStart)
         val segEnd = minOf(end, rangeEnd)
         if (segEnd > segStart) {
@@ -168,16 +167,8 @@ fun computeStats(
             val to = minOf(end, span.endMillis)
             val length = to - from
             if (length > 0L) {
-                val share = length / displays.size
-                val remainder = length - share * displays.size
                 val map = bucketTotals[idx]
-                var firstCounted = true
-                for ((i, ev) in displays.withIndex()) {
-                    if (ev.id !in liveVisibleIds) continue
-                    val add = share + if (firstCounted) remainder else 0L
-                    firstCounted = false
-                    if (add > 0L) map[ev.id] = (map[ev.id] ?: 0L) + add
-                }
+                map[category.id] = (map[category.id] ?: 0L) + length
                 touched = true
             }
             idx++

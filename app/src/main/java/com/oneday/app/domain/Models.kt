@@ -41,30 +41,26 @@ data class EventSnapshot(
  *
  * [endMillis] is null only for the single live tail clip, which keeps growing with real time.
  * All clips form one strict, gap-free partition from the tracking start to "now".
- * [eventSnapshots] is the frozen name/colour/icon of each selected category at record time;
- * rendering always prefers it over the mutable [EventType] table.
+ * Every clip carries exactly one category ([eventId]); [eventSnapshot] freezes its name/colour/icon
+ * at record time so rendering always prefers it over the mutable [EventType] table.
  */
 data class TimeSegment(
     val id: String,
     val startMillis: Long,
     val endMillis: Long?,
-    val eventIds: List<String>,
+    val eventId: String? = null,
     val note: String,
     val createdAt: Long,
     val updatedAt: Long,
-    val eventSnapshots: List<EventSnapshot> = emptyList(),
+    val eventSnapshot: EventSnapshot? = null,
 ) {
     val isLive: Boolean get() = endMillis == null
 
     fun endOr(nowMillis: Long): Long = endMillis ?: nowMillis
 
-    /** Frozen categories for display, falling back to the live table only for legacy rows. */
-    fun displayEvents(fallback: Map<String, EventType> = emptyMap()): List<EventType> =
-        if (eventSnapshots.isNotEmpty()) {
-            eventSnapshots.map { it.toEventType() }
-        } else {
-            eventIds.mapNotNull(fallback::get)
-        }
+    /** Frozen category for display, falling back to the live table only when no snapshot exists. */
+    fun displayEvent(fallback: Map<String, EventType> = emptyMap()): EventType? =
+        eventSnapshot?.toEventType() ?: eventId?.let(fallback::get)
 }
 
 /** A segment clipped to the visible 00:00-24:00 window of one calendar day. */
@@ -100,13 +96,13 @@ data class TimelineData(
 data class ClipSaveEntry(
     val startMillis: Long,
     val endMillis: Long,
-    val eventIds: List<String>,
+    val eventId: String?,
     val note: String,
 )
 
 /** One atomic commit from the clip edit sheet: either single-clip fields or [entries]. */
 data class ClipSaveRequest(
-    val eventIds: List<String> = emptyList(),
+    val eventId: String? = null,
     val note: String = "",
     val trimStart: Long? = null,
     val trimEnd: Long? = null,
@@ -127,7 +123,7 @@ interface TimelineStore {
         liveId: String,
         newLiveId: String,
         cutAt: Long,
-        eventIds: List<String>,
+        eventId: String?,
         note: String,
         nowMillis: Long,
     ): Boolean
@@ -138,7 +134,7 @@ interface TimelineStore {
      */
     suspend fun editSegment(
         segmentId: String,
-        eventIds: List<String>,
+        eventId: String?,
         note: String,
         newStart: Long,
         newEnd: Long?,
@@ -158,7 +154,7 @@ interface TimelineStore {
      */
     suspend fun editClipRange(
         segmentId: String,
-        eventIds: List<String>,
+        eventId: String?,
         note: String,
         newStart: Long,
         newEnd: Long?,
@@ -209,21 +205,21 @@ interface TimelineStore {
      * the selected ones are covered by the merge; another recorded clip in between is not.
      *
      * [sourceId] (one of [ids]) picks the single category and note to keep, used when the clips
-     * have different types and the user must choose. Null means "same type": combine every
-     * category and every note (deduplicated, in time order) automatically, with no dialog.
+     * have different types and the user must choose. Null means "same type (or all blank)":
+     * keep that category and combine every note (deduplicated, in time order) automatically.
      * Returns false unless at least two selected clips form a valid run.
      */
     suspend fun mergeSegments(ids: List<String>, sourceId: String?, nowMillis: Long): Boolean
 
     /**
-     * Materializes one virtual gap on a blank day into a real segment with [eventIds]/[note].
+     * Materializes one virtual gap on a blank day into a real segment with [eventId]/[note].
      * Other gaps on that day stay virtual (still visible and editable). Each day is independent:
      * no neighbour in another day is touched. Returns null on success, or a Chinese error.
      */
     suspend fun insertDaySegment(
         startMillis: Long,
         endMillis: Long,
-        eventIds: List<String>,
+        eventId: String?,
         note: String,
         nowMillis: Long,
     ): String?
@@ -236,7 +232,7 @@ interface TimelineStore {
     suspend fun createClip(
         startMillis: Long,
         endMillis: Long,
-        eventIds: List<String>,
+        eventId: String?,
         note: String,
         nowMillis: Long,
     ): String?

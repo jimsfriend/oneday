@@ -15,11 +15,16 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import android.content.Context
 import kotlinx.coroutines.flow.Flow
 
+/** One clip = one category, frozen at record time in the category* snapshot columns. */
 @Entity(tableName = "segments")
 data class SegmentEntity(
     @PrimaryKey val id: String,
     val startMillis: Long,
     val endMillis: Long?,
+    val eventId: String? = null,
+    val categoryName: String = "",
+    val categoryColorArgb: Long = 0L,
+    val categoryIconKey: String = "",
     val note: String,
     val createdAt: Long,
     val updatedAt: Long,
@@ -38,17 +43,6 @@ data class EventTypeEntity(
     val hidden: Boolean = false,
 )
 
-/** A clip's reference to a category plus a frozen snapshot of its appearance at record time. */
-@Entity(tableName = "segment_events", primaryKeys = ["segmentId", "eventId"])
-data class SegmentEventEntity(
-    val segmentId: String,
-    val eventId: String,
-    val position: Int,
-    val name: String = "",
-    val colorArgb: Long = 0L,
-    val iconKey: String = "",
-)
-
 /** Small key-value store for app-level preferences (e.g. the selected colour scheme). */
 @Entity(tableName = "app_settings")
 data class AppSettingEntity(
@@ -60,9 +54,6 @@ data class AppSettingEntity(
 interface OneDayDao {
     @Query("SELECT * FROM segments ORDER BY startMillis ASC")
     fun observeSegments(): Flow<List<SegmentEntity>>
-
-    @Query("SELECT * FROM segment_events ORDER BY segmentId ASC, position ASC")
-    fun observeSegmentEvents(): Flow<List<SegmentEventEntity>>
 
     /** All categories, including hidden ones: historical clips still resolve their id → name/colour. */
     @Query("SELECT * FROM event_types ORDER BY sortOrder ASC, id ASC")
@@ -76,9 +67,6 @@ interface OneDayDao {
 
     @Query("SELECT * FROM segments WHERE endMillis IS NULL ORDER BY startMillis ASC LIMIT 1")
     suspend fun getLiveSegment(): SegmentEntity?
-
-    @Query("SELECT * FROM segment_events WHERE segmentId = :segmentId ORDER BY position ASC")
-    suspend fun getSegmentRefs(segmentId: String): List<SegmentEventEntity>
 
     @Query("SELECT * FROM event_types WHERE hidden = 0 ORDER BY sortOrder ASC, id ASC")
     suspend fun getEventTypes(): List<EventTypeEntity>
@@ -119,12 +107,6 @@ interface OneDayDao {
     @Query("DELETE FROM segments WHERE id = :id")
     suspend fun deleteSegment(id: String)
 
-    @Query("DELETE FROM segment_events WHERE segmentId = :segmentId")
-    suspend fun clearSegmentEvents(segmentId: String)
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertSegmentEvents(refs: List<SegmentEventEntity>)
-
     @Query("SELECT value FROM app_settings WHERE key = :key LIMIT 1")
     fun observeSetting(key: String): Flow<String?>
 
@@ -136,8 +118,8 @@ interface OneDayDao {
 }
 
 @Database(
-    entities = [SegmentEntity::class, EventTypeEntity::class, SegmentEventEntity::class, AppSettingEntity::class],
-    version = 19,
+    entities = [SegmentEntity::class, EventTypeEntity::class, AppSettingEntity::class],
+    version = 20,
     exportSchema = false,
 )
 abstract class OneDayDatabase : RoomDatabase() {
@@ -541,6 +523,33 @@ abstract class OneDayDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v19 → v20 collapses the 1:N segment_events join table into one category per clip:
+         * the category id and its frozen name/colour/icon live on segments themselves. Since
+         * the app is single-select, each clip keeps its first (lowest position) reference and
+         * the old table is dropped; the schema is no longer compatible with v19.
+         */
+        val MIGRATION_19_20 = object : Migration(19, 20) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE segments ADD COLUMN eventId TEXT")
+                db.execSQL("ALTER TABLE segments ADD COLUMN categoryName TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE segments ADD COLUMN categoryColorArgb INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE segments ADD COLUMN categoryIconKey TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    "UPDATE segments SET " +
+                        "eventId = (SELECT eventId FROM segment_events WHERE segment_events.segmentId = segments.id " +
+                            "ORDER BY position ASC LIMIT 1), " +
+                        "categoryName = COALESCE((SELECT name FROM segment_events WHERE segment_events.segmentId = segments.id " +
+                            "ORDER BY position ASC LIMIT 1), ''), " +
+                        "categoryColorArgb = COALESCE((SELECT colorArgb FROM segment_events WHERE segment_events.segmentId = segments.id " +
+                            "ORDER BY position ASC LIMIT 1), 0), " +
+                        "categoryIconKey = COALESCE((SELECT iconKey FROM segment_events WHERE segment_events.segmentId = segments.id " +
+                            "ORDER BY position ASC LIMIT 1), '')"
+                )
+                db.execSQL("DROP TABLE segment_events")
+            }
+        }
+
         fun get(context: Context): OneDayDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -551,7 +560,7 @@ abstract class OneDayDatabase : RoomDatabase() {
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
                     MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
                     MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17,
-                    MIGRATION_17_18, MIGRATION_18_19,
+                    MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20,
                 ).build().also { instance = it }
             }
     }

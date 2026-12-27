@@ -14,8 +14,8 @@ fun searchTokens(raw: String): List<String> =
     raw.trim().lowercase().split(SEARCH_TOKEN_SPLIT).filter { it.isNotEmpty() }
 
 /**
- * Pure in-memory search over each clip's note and its display category names.
- * Uses [TimeSegment.displayEvents] so frozen snapshots are searched (a clip found under the
+ * Pure in-memory search over each clip's note and its display category name.
+ * Uses [TimeSegment.displayEvent] so the frozen snapshot is searched (a clip found under the
  * category's historical name stays searchable after a rename). Virtual slots never match.
  */
 fun searchTimeline(
@@ -32,8 +32,8 @@ fun searchTimeline(
         if (isVirtualGap(segment.id)) continue
         // The in-progress clip is not a finished record: it is hidden in search mode.
         if (segment.isLive) continue
-        val names = segment.displayEvents(eventById).joinToString(" ") { it.name }
-        val haystack = (segment.note + "\n" + names).lowercase()
+        val categoryName = segment.displayEvent(eventById)?.name.orEmpty()
+        val haystack = (segment.note + "\n" + categoryName).lowercase()
         if (tokens.all { haystack.contains(it) }) {
             hits.add(SearchHit(segment.id, segment.startMillis, segment.endOr(nowMillis)))
         }

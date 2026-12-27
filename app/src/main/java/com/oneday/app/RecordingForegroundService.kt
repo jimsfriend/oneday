@@ -200,12 +200,12 @@ class RecordingForegroundService : Service() {
             }
             val isPending = !segment.isLive && (
                 segment.isPendingPlaceholder() || segment.isPendingEdit() ||
-                    (segment.eventIds.isEmpty() && segment.note.isBlank())
+                    (segment.eventId == null && segment.note.isBlank())
                 )
             val color = when {
                 segment.isLive -> LIVE_FILL.toInt()
                 isPending -> PENDING_FILL.toInt()
-                else -> segment.displayEvents(eventsById).firstOrNull()?.colorArgb?.toInt()
+                else -> segment.displayEvent(eventsById)?.colorArgb?.toInt()
                     ?: UNRECORDED_COLOR.toInt()
             }
             chips.add(StripChip(s, e, color, segment.isLive, pendingEdit = isPending))

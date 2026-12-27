@@ -235,7 +235,7 @@ class TodayViewModel(
             }
         }
         for ((index, entry) in ordered.withIndex()) {
-            val contentError = validateRecordedContent(entry.eventIds, entry.note)
+            val contentError = validateRecordedContent(entry.eventId, entry.note)
             if (contentError != null) {
                 _addError.value = "第 ${index + 1} 段：$contentError"
                 return
@@ -275,7 +275,7 @@ class TodayViewModel(
             _editorError.value = "每个时间段不能为空"
             return
         }
-        val contentError = validateRecordedContent(entry.eventIds, entry.note)
+        val contentError = validateRecordedContent(entry.eventId, entry.note)
         if (contentError != null) {
             _editorError.value = contentError
             return
@@ -290,7 +290,7 @@ class TodayViewModel(
                 synthetic != null -> store.insertDaySegment(
                     startMillis = entry.startMillis,
                     endMillis = entry.endMillis,
-                    eventIds = entry.eventIds,
+                    eventId = entry.eventId,
                     note = entry.note.trim(),
                     nowMillis = editor.openedAt,
                 )
@@ -300,7 +300,7 @@ class TodayViewModel(
                     val keepLive = segment.endMillis == null && entry.endMillis >= editor.openedAt
                     store.editClipRange(
                         segmentId = segment.id,
-                        eventIds = entry.eventIds,
+                        eventId = entry.eventId,
                         note = entry.note.trim(),
                         newStart = entry.startMillis,
                         newEnd = if (keepLive) null else entry.endMillis,
@@ -353,7 +353,7 @@ class TodayViewModel(
         return cutAt
     }
 
-    fun confirmCut(eventIds: List<String>, note: String) {
+    fun confirmCut(eventId: String?, note: String) {
         val pending = _pendingCut.value ?: return
         if (_cutSaving.value) return
         _cutSaving.value = true
@@ -362,7 +362,7 @@ class TodayViewModel(
                 liveId = pending.liveId,
                 newLiveId = pending.newLiveId,
                 cutAt = pending.cutAt,
-                eventIds = eventIds,
+                eventId = eventId,
                 note = note.trim(),
                 nowMillis = clock(),
             )
@@ -457,8 +457,8 @@ class TodayViewModel(
         // Unrecorded clips (including "待补充" placeholders and virtual gaps) have no category
         // yet, so they never create a type conflict. Clips between selected ones are overwritten.
         val recorded = resolved.filter { it.stored != null && !it.stored.isBlankSlot() }
-        val primary = recorded.firstOrNull()?.stored?.eventIds?.toSet()
-        if (primary == null || recorded.all { it.stored!!.eventIds.toSet() == primary }) {
+        val primary = recorded.firstOrNull()?.stored?.eventId
+        if (primary == null || recorded.all { it.stored!!.eventId == primary }) {
             performMerge(ids, null)
         } else {
             _mergeChoice.value = ids
@@ -490,10 +490,10 @@ class TodayViewModel(
         // A merge of only "待编辑" chips is valid: the result is one bigger "待编辑" chip.
         val hasResultContent = if (sourceId != null) {
             val source = storedSelected.firstOrNull { it.id == sourceId }
-            source != null && ((source.eventIds.isNotEmpty() && !source.isPendingPlaceholder()) || source.note.isNotBlank())
+            source != null && ((source.eventId != null && !source.isPendingPlaceholder()) || source.note.isNotBlank())
         } else {
             storedSelected.any {
-                (it.eventIds.isNotEmpty() && !it.isPendingPlaceholder()) || it.note.isNotBlank()
+                (it.eventId != null && !it.isPendingPlaceholder()) || it.note.isNotBlank()
             }
         }
         // Survivor = earliest selected interval; a virtual gap can be earliest and becomes real.
@@ -538,7 +538,7 @@ class TodayViewModel(
                 id = segmentId,
                 startMillis = start,
                 endMillis = end,
-                eventIds = emptyList(),
+                eventId = null,
                 note = "",
                 createdAt = openedAt,
                 updatedAt = openedAt,
@@ -573,7 +573,7 @@ class TodayViewModel(
         val editor = _editor.value ?: return
         if (_editorSaving.value) return
         val cleanNote = request.note.trim()
-        val contentError = validateRecordedContent(request.eventIds, cleanNote)
+        val contentError = validateRecordedContent(request.eventId, cleanNote)
         if (contentError != null) {
             _editorError.value = contentError
             return
@@ -587,7 +587,7 @@ class TodayViewModel(
                 error = store.insertDaySegment(
                     startMillis = synthetic.startMillis,
                     endMillis = synthetic.endMillis!!,
-                    eventIds = request.eventIds,
+                    eventId = request.eventId,
                     note = cleanNote,
                     nowMillis = editor.openedAt,
                 )
@@ -600,7 +600,7 @@ class TodayViewModel(
                 for (segment in segments) {
                     error = store.editSegment(
                         segmentId = segment.id,
-                        eventIds = request.eventIds,
+                        eventId = request.eventId,
                         note = cleanNote,
                         newStart = request.trimStart ?: segment.startMillis,
                         newEnd = request.trimEnd ?: segment.endMillis,

@@ -6,11 +6,11 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** One stored clip = one exported row. Categories keep their frozen colour and order. */
+/** One stored clip = one exported row. The single category keeps its frozen colour. */
 data class ExportEntry(
     val startTime: String,
     val endTime: String,
-    val categories: List<EventType>,
+    val category: EventType?,
     val note: String,
     val duration: String,
     val undefined: Boolean,
@@ -57,16 +57,16 @@ fun buildExportReport(
         val visibleEnd = segment.endOr(nowMillis)
         if (visibleEnd <= rangeStart || visibleStart >= rangeEnd || visibleEnd <= visibleStart) continue
 
-        val categories = segment.displayEvents(eventsById)
+        val category = segment.displayEvent(eventsById)
         val note = segment.note.trim()
         entries.add(
             ExportEntry(
                 startTime = visibleStart.formatFullHm(zone),
                 endTime = visibleEnd.formatFullHm(zone),
-                categories = categories,
+                category = category,
                 note = note,
                 duration = formatDuration(visibleEnd - visibleStart),
-                undefined = categories.isEmpty() && note.isEmpty(),
+                undefined = category == null && note.isEmpty(),
             ),
         )
     }

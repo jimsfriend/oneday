@@ -596,8 +596,7 @@ fun TodayTimeline(
             // The live clip (recording state) and future tap slots (entry points) are exempt.
             if (realHeightPx < dp(4f) && !clip.isLive && !isVirtualFuture(segment.id)) continue
 
-            val selectedEvents = segment.displayEvents(eventById)
-            val rawPrimary = selectedEvents.firstOrNull()
+            val rawPrimary = segment.displayEvent(eventById)
             // A clip whose only category is the system "待补充" placeholder (created when the
             // user taps 完成 in the status bar) has not been filled in yet: it is 待编辑, not a
             // real category, even though it carries an event reference.
@@ -866,7 +865,7 @@ fun TodayTimeline(
                         density = d,
                         ink = ink,
                         primary = primary,
-                        extras = selectedEvents.drop(1),
+                        extras = emptyList(),
                         iconPainters = iconPainters,
                         fallbackPainter = fallbackPainter,
                         // A note, when present, is the most specific thing the user recorded,

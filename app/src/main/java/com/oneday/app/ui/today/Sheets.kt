@@ -1192,7 +1192,7 @@ private fun ClipFormSheet(
                 ClipSaveEntry(
                     startMillis = from,
                     endMillis = to,
-                    eventIds = listOf(id),
+                    eventId = id,
                     note = note.trim(),
                 )
             )
@@ -1779,8 +1779,8 @@ fun ClipEditSheet(
     val live = segment.endMillis == null
     val effectiveEnd = if (live) openedAt else draftEndMillis
     // Blank slots (virtual gaps, cleared clips, "待补充" placeholders): no preselected category.
-    val pendingPlaceholder = segment.eventIds.size == 1 && segment.eventIds.first() == PENDING_EVENT_ID
-    val initialIds = if (pendingPlaceholder || segment.isPendingEdit()) emptyList() else segment.eventIds
+    val pendingPlaceholder = segment.eventId == PENDING_EVENT_ID
+    val initialIds = if (pendingPlaceholder || segment.isPendingEdit()) emptyList() else listOfNotNull(segment.eventId)
     val initialNoteValue = if (pendingPlaceholder && segment.note.isBlank()) "" else segment.note
     ClipFormSheet(
         startMillis = draftStartMillis,
@@ -2610,7 +2610,7 @@ fun MergeSourceDialog(
                 )
                 candidates.sortedBy { it.startMillis }.forEach { seg ->
                     val segEnd = seg.endMillis ?: seg.startMillis
-                    val primary = seg.displayEvents(eventById).firstOrNull()
+                    val primary = seg.displayEvent(eventById)
                     val color = if (primary != null) Color(primary.colorArgb) else OneDayColors.UndefinedFill
                     val category = primary?.name ?: "仅说明"
                     val noteText = seg.note.trim().takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty()
