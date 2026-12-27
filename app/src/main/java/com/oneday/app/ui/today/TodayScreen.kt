@@ -740,7 +740,7 @@ private fun TimerDock(
         // Breathing halo behind the button.
         Box(
             Modifier
-                .size(width = 224.dp, height = 62.dp)
+                .size(width = 204.dp, height = 62.dp)
                 .graphicsLayer {
                     scaleX = ringScale
                     scaleY = ringScale
@@ -755,7 +755,7 @@ private fun TimerDock(
                     scaleY = pressScale
                 }
                 .shadow(14.dp, shape, clip = false)
-                .size(width = 224.dp, height = 62.dp)
+                .size(width = 204.dp, height = 62.dp)
                 .clip(shape)
                 .background(
                     Brush.horizontalGradient(
@@ -792,29 +792,26 @@ private fun TimerDock(
                     fontFamily = FontFamily.Monospace,
                 )
                 Spacer(Modifier.width(11.dp))
-                Row(
-                    modifier = Modifier
-                        .height(36.dp)
-                        .shadow(3.dp, RoundedCornerShape(11.dp))
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(OneDayColors.White)
-                        .padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Flag,
-                        contentDescription = null,
-                        modifier = Modifier.size(17.dp),
-                        tint = OneDayColors.Primary,
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = "完成",
-                        color = OneDayColors.Primary,
-                        fontSize = 14.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                    )
-                }
+                Box(
+                    Modifier
+                        .width(1.dp)
+                        .height(22.dp)
+                        .background(Color.White.copy(alpha = 0.45f)),
+                )
+                Spacer(Modifier.width(11.dp))
+                Icon(
+                    imageVector = Icons.Rounded.Flag,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = Color.White,
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = "完成",
+                    color = Color.White,
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                )
             }
         }
     }
