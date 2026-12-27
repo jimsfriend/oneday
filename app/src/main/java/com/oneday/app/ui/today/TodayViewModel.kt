@@ -136,14 +136,6 @@ class TodayViewModel(
         _exporting.value = value
     }
 
-    /** True while the home-screen export sheet is open. */
-    private val _exportSheetOpen = MutableStateFlow(false)
-    val exportSheetOpen: StateFlow<Boolean> = _exportSheetOpen.asStateFlow()
-
-    fun setExportSheetOpen(value: Boolean) {
-        _exportSheetOpen.value = value
-    }
-
     /** Unified add sheet: start/end default to live start → now, adjusted on the timeline. */
     private val _addDraft = MutableStateFlow<AddClipDraft?>(null)
     val addDraft: StateFlow<AddClipDraft?> = _addDraft.asStateFlow()
@@ -192,7 +184,7 @@ class TodayViewModel(
         beforeOpen: suspend () -> Unit = {},
     ) {
         if (_editor.value != null || _timeEditMode.value != null || _addDraft.value != null ||
-            _editorSaving.value || _exportSheetOpen.value || _pendingCut.value != null ||
+            _editorSaving.value || _pendingCut.value != null ||
             _mergeChoice.value != null || _deleteChoice.value
         ) return
         _editorSaving.value = true

@@ -24,9 +24,8 @@ import androidx.compose.ui.platform.LocalDensity
 import com.oneday.app.domain.dayStartMillis
 import com.oneday.app.ui.calendar.CALENDAR_CENTER_INDEX
 import com.oneday.app.ui.calendar.CalendarRoute
-import com.oneday.app.ui.export.ExportSheet
+import com.oneday.app.ui.export.ExportRoute
 import com.oneday.app.ui.export.PdfActions
-import com.oneday.app.ui.export.PdfOutcome
 import com.oneday.app.ui.export.PdfResultRoute
 import com.oneday.app.ui.stats.StatsRoute
 import com.oneday.app.ui.search.SearchRoute
@@ -59,8 +58,6 @@ fun AppRoot(
 ) {
     val timeline by vm.timeline.collectAsState()
     val exporting by vm.exporting.collectAsState()
-    val exportSheetOpen by vm.exportSheetOpen.collectAsState()
-    var exportResult by remember { mutableStateOf<PdfOutcome?>(null) }
 
     // Slow tick for pages that only need second-level freshness (stats, calendar, today's date).
     var now by remember { mutableLongStateOf(vm.now()) }
@@ -91,6 +88,7 @@ fun AppRoot(
         )
     }
     var pendingScrollDate by remember { mutableStateOf<LocalDate?>(null) }
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
 
     Box(modifier = Modifier.fillMaxSize().background(OneDayColors.Background)) {
         AnimatedContent(
@@ -117,10 +115,7 @@ fun AppRoot(
                     onOpenStats = { nav.push(AppDestination.Stats) },
                     onOpenCalendar = { nav.push(AppDestination.Calendar) },
                     onOpenSettings = { nav.push(AppDestination.Settings) },
-                    onOpenExport = {
-                        exportResult = null
-                        vm.setExportSheetOpen(true)
-                    },
+                    onOpenExport = { nav.push(AppDestination.Export) },
                     onExport = onExport,
                     onOpenCategoryManager = onOpenCategoryManager,
                 )
@@ -136,6 +131,18 @@ fun AppRoot(
                     zone = zone,
                     now = now,
                     onBack = { nav.pop() },
+                )
+                AppDestination.Export -> ExportRoute(
+                    today = today,
+                    exporting = exporting,
+                    onBack = { nav.pop() },
+                    onGenerate = { start, end ->
+                        vm.setExporting(true)
+                        pdfActions.generate(start, end) { pdf ->
+                            vm.setExporting(false)
+                            if (pdf != null) nav.push(AppDestination.PdfResult(pdf))
+                        }
+                    },
                 )
                 AppDestination.Calendar -> CalendarRoute(
                     segments = timeline.segments,
@@ -168,29 +175,6 @@ fun AppRoot(
                     onOpen = { pdfActions.open(destination.pdf) },
                 )
             }
-        }
-        if (exportSheetOpen) {
-            val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-            ExportSheet(
-                today = today,
-                exporting = exporting,
-                exported = exportResult,
-                onDismiss = { vm.setExportSheetOpen(false) },
-                onGenerate = { start, end ->
-                    vm.setExporting(true)
-                    exportResult = null
-                    pdfActions.generate(start, end) { pdf ->
-                        vm.setExporting(false)
-                        exportResult = pdf
-                    }
-                },
-                onViewResult = { pdf ->
-                    vm.setExportSheetOpen(false)
-                    exportResult = null
-                    nav.push(AppDestination.PdfResult(pdf))
-                },
-                onOpen = { pdf -> pdfActions.open(pdf) },
-            )
         }
     }
 }

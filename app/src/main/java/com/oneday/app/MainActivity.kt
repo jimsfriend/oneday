@@ -122,8 +122,6 @@ class MainActivity : ComponentActivity() {
                 val timeEditing by vm.timeEditMode.collectAsState()
                 val mergeChoice by vm.mergeChoice.collectAsState()
                 val deleteChoice by vm.deleteChoice.collectAsState()
-                val exportSheetOpen by vm.exportSheetOpen.collectAsState()
-                val exporting by vm.exporting.collectAsState()
                 val preview by sharePreview.collectAsState()
                 // Highest priority: while the share preview is up, Back only dismisses it.
                 BackHandler(enabled = preview != null) {
@@ -141,7 +139,7 @@ class MainActivity : ComponentActivity() {
                 // While an edit/archive sheet or time-edit mode is open, Back only closes that.
                 BackHandler(
                     enabled = preview == null && mergeChoice == null &&
-                        !deleteChoice && !exportSheetOpen &&
+                        !deleteChoice &&
                         nav.canPop && pendingCut == null && openEditor == null && addDraft == null &&
                         timeEditing == null,
                 ) {
@@ -150,17 +148,13 @@ class MainActivity : ComponentActivity() {
                 // While an edit / add / archive sheet or time-edit mode is open, Back closes it only.
                 BackHandler(
                     enabled = preview == null && mergeChoice == null &&
-                        !deleteChoice && !exportSheetOpen &&
+                        !deleteChoice &&
                         (pendingCut != null || openEditor != null || addDraft != null || timeEditing != null),
                 ) {
                     vm.cancelCut()
                     vm.closeClipEditor()
                     vm.cancelAddClip()
                     vm.exitTimeEditMode()
-                }
-                // Back closes the home-screen export sheet (unless generation is in flight).
-                BackHandler(enabled = exportSheetOpen && !exporting) {
-                    vm.setExportSheetOpen(false)
                 }
                 Box(Modifier.fillMaxSize()) {
                     AppRoot(

@@ -11,6 +11,7 @@ sealed interface AppDestination {
     data class Today(val date: LocalDate?) : AppDestination
     data object Search : AppDestination
     data object Stats : AppDestination
+    data object Export : AppDestination
     data object Calendar : AppDestination
     data object Settings : AppDestination
     data object About : AppDestination
