@@ -29,7 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -740,7 +740,7 @@ private fun TimerDock(
         // Breathing halo behind the button.
         Box(
             Modifier
-                .size(width = 188.dp, height = 62.dp)
+                .size(width = 224.dp, height = 62.dp)
                 .graphicsLayer {
                     scaleX = ringScale
                     scaleY = ringScale
@@ -755,7 +755,7 @@ private fun TimerDock(
                     scaleY = pressScale
                 }
                 .shadow(14.dp, shape, clip = false)
-                .size(width = 188.dp, height = 62.dp)
+                .size(width = 224.dp, height = 62.dp)
                 .clip(shape)
                 .background(
                     Brush.horizontalGradient(
@@ -770,38 +770,49 @@ private fun TimerDock(
                     role = Role.Button,
                     onClick = onAdd,
                 )
-                .semantics { contentDescription = "添加即时记录" },
+                .semantics { contentDescription = "完成当前计时并添加记录" },
             contentAlignment = Alignment.Center,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
                 Icon(
                     imageVector = Icons.Rounded.Timer,
                     contentDescription = null,
-                    modifier = Modifier.size(21.dp),
+                    modifier = Modifier.size(20.dp),
                     tint = Color.White,
                 )
-                Spacer(Modifier.width(7.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(
                     text = formatElapsed(elapsedSec.toLong() * 1000L),
                     color = Color.White,
-                    fontSize = 17.sp,
+                    fontSize = 16.5.sp,
                     fontWeight = FontWeight.ExtraBold,
                     fontFamily = FontFamily.Monospace,
                 )
-                Spacer(Modifier.width(10.dp))
-                Box(
+                Spacer(Modifier.width(11.dp))
+                Row(
                     modifier = Modifier
-                        .size(32.dp)
-                        .shadow(3.dp, RoundedCornerShape(9.dp))
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(OneDayColors.White),
-                    contentAlignment = Alignment.Center,
+                        .height(36.dp)
+                        .shadow(3.dp, RoundedCornerShape(11.dp))
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(OneDayColors.White)
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Add,
+                        imageVector = Icons.Rounded.Flag,
                         contentDescription = null,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(17.dp),
                         tint = OneDayColors.Primary,
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = "完成",
+                        color = OneDayColors.Primary,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
                     )
                 }
             }
