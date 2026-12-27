@@ -735,7 +735,7 @@ fun TodayTimeline(
                 else -> Color(primary.colorArgb)
             }
             val fill = paintMemory.fillFor(segment.id, targetFill)
-            val bodyFill = if (dimmed) fill.copy(alpha = 0.28f) else fill
+            val bodyFill = if (dimmed) fill.copy(alpha = 0.34f) else fill
 
             // Soft body. No min-height: its height is always the exact real duration.
             if (bodyHeight > 0.2f) {
@@ -832,6 +832,8 @@ fun TodayTimeline(
             // Pure fill only. The slim vertical gap between neighbouring clips is the separator;
             // no outlines, including the live/undefined dashes.
             val ink = when {
+                // Dimmed (non-matching) clips keep their text readable in dark ink on the pale fill.
+                dimmed -> OneDayColors.InkSoft.copy(alpha = 0.9f)
                 isLive -> OneDayColors.LiveText
                 primary == null -> OneDayColors.PendingEditText
                 else -> OneDayColors.White // coloured chips use white text/icons
@@ -849,7 +851,7 @@ fun TodayTimeline(
                 formatRange(realStart, realEnd, zone)
             }
 
-            if (!dimmed && heightDp >= 12f && laneWidth >= dp(56f) && bodyHeight > dp(2f)) {
+            if (heightDp >= 12f && laneWidth >= dp(56f) && bodyHeight > dp(2f)) {
                 val clipPath = Path().apply {
                     addRoundRect(RoundRect(bodyRect, CornerRadius(radiusPx, radiusPx)))
                 }
