@@ -261,15 +261,13 @@ class MainActivity : ComponentActivity() {
             val openDir = Intent(Intent.ACTION_VIEW).apply {
                 setClassName(pkg, cls)
                 setDataAndType(folderUri, DocumentsContract.Document.MIME_TYPE_DIR)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            if (openDir.resolveActivity(packageManager) != null) {
-                try {
-                    startActivity(openDir)
-                    return
-                } catch (_: Exception) {
-                    // Try the next Files implementation.
-                }
+            try {
+                startActivity(openDir)
+                return
+            } catch (_: Exception) {
+                // Try the next Files implementation.
             }
         }
         // OEMs without DocumentsUI: open the generic Downloads view instead of a picker.
