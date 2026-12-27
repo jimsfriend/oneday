@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.view.View
 import androidx.activity.ComponentActivity
@@ -164,6 +165,7 @@ class MainActivity : ComponentActivity() {
                         }.getOrNull().orEmpty().ifBlank { "0.1.0" },
                         exportActions = ExportActions(
                             generate = { start, end, done -> exportSheet(vm, start, end, done) },
+                            viewFolder = { openExportFolder(vm) },
                             share = { outcome -> shareExport(File(outcome.path), vm) },
                         ),
                     )
@@ -242,6 +244,37 @@ class MainActivity : ComponentActivity() {
             source.inputStream().use { it.copyTo(out) }
         } ?: error("无法写入下载文件")
         return name
+    }
+
+    /** Opens the public Downloads/OneDay folder that holds the exported spreadsheets. */
+    private fun openExportFolder(vm: TodayViewModel) {
+        val folderUri = Uri.parse(
+            "content://com.android.externalstorage.documents/document/primary%3ADownload%2FOneDay",
+        )
+        val openDir = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(folderUri, "vnd.android.document/directory")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (openDir.resolveActivity(packageManager) != null) {
+            try {
+                startActivity(openDir)
+                return
+            } catch (_: Exception) {
+                // Fall through to the document picker below.
+            }
+        }
+        val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            type = XLSX_MIME
+            addCategory(Intent.CATEGORY_OPENABLE)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                putExtra(DocumentsContract.EXTRA_INITIAL_URI, folderUri)
+            }
+        }
+        try {
+            startActivity(picker)
+        } catch (e: Exception) {
+            vm.showMessage("无法打开目录：${e.message ?: "未知错误"}")
+        }
     }
 
     /** Grants a temporary content URI and launches ACTION_SEND for the generated spreadsheet. */
