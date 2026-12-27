@@ -1,6 +1,7 @@
 package com.oneday.app
 
 import android.Manifest
+import android.app.DownloadManager
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -246,32 +247,36 @@ class MainActivity : ComponentActivity() {
         return name
     }
 
-    /** Opens the public Downloads/OneDay folder that holds the exported spreadsheets. */
+    /** Opens the system Files browser at Download/OneDay (never a document picker). */
     private fun openExportFolder(vm: TodayViewModel) {
-        val folderUri = Uri.parse(
-            "content://com.android.externalstorage.documents/document/primary%3ADownload%2FOneDay",
+        val folderUri = DocumentsContract.buildDocumentUri(
+            "com.android.externalstorage.documents",
+            "primary:Download/OneDay",
         )
-        val openDir = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(folderUri, "vnd.android.document/directory")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        if (openDir.resolveActivity(packageManager) != null) {
-            try {
-                startActivity(openDir)
-                return
-            } catch (_: Exception) {
-                // Fall through to the document picker below.
+        val browsers = listOf(
+            "com.google.android.documentsui" to "com.android.documentsui.files.FilesActivity",
+            "com.android.documentsui" to "com.android.documentsui.files.FilesActivity",
+        )
+        for ((pkg, cls) in browsers) {
+            val openDir = Intent(Intent.ACTION_VIEW).apply {
+                setClassName(pkg, cls)
+                setDataAndType(folderUri, DocumentsContract.Document.MIME_TYPE_DIR)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (openDir.resolveActivity(packageManager) != null) {
+                try {
+                    startActivity(openDir)
+                    return
+                } catch (_: Exception) {
+                    // Try the next Files implementation.
+                }
             }
         }
-        val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            type = XLSX_MIME
-            addCategory(Intent.CATEGORY_OPENABLE)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                putExtra(DocumentsContract.EXTRA_INITIAL_URI, folderUri)
-            }
-        }
+        // OEMs without DocumentsUI: open the generic Downloads view instead of a picker.
+        val downloads = Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
-            startActivity(picker)
+            startActivity(downloads)
         } catch (e: Exception) {
             vm.showMessage("无法打开目录：${e.message ?: "未知错误"}")
         }
