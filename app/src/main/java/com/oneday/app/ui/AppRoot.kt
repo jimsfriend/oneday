@@ -176,7 +176,6 @@ fun AppRoot(
                 is AppDestination.ExportResult -> ExportResultRoute(
                     outcome = destination.outcome,
                     onBack = { nav.pop() },
-                    onSave = { exportActions.save(destination.outcome) },
                     onShare = { exportActions.share(destination.outcome) },
                 )
             }

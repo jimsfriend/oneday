@@ -3,7 +3,6 @@ package com.oneday.app.ui.export
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,18 +15,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronLeft
-import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,16 +46,14 @@ data class ExportOutcome(
 /** Platform hooks for generating and acting on the exported spreadsheet. */
 data class ExportActions(
     val generate: (LocalDate, LocalDate, (ExportOutcome?) -> Unit) -> Unit = { _, _, _ -> },
-    val save: (ExportOutcome) -> Unit = {},
     val share: (ExportOutcome) -> Unit = {},
 )
 
-/** Result page shown after export: a compact table preview plus save / share actions. */
+/** Result page shown after export: a compact table preview plus a single share action. */
 @Composable
 fun ExportResultRoute(
     outcome: ExportOutcome,
     onBack: () -> Unit,
-    onSave: () -> Unit,
     onShare: () -> Unit,
 ) {
     val columnWidths = listOf(96.dp, 108.dp, 76.dp, 104.dp, 220.dp)
@@ -106,9 +100,8 @@ fun ExportResultRoute(
                 .fillMaxWidth()
                 .weight(1f)
                 .padding(horizontal = 16.dp, vertical = 8.dp)
-                .clip(RoundedCornerShape(14.dp))
                 .background(OneDayColors.Sheet)
-                .border(1.dp, OneDayColors.Border, RoundedCornerShape(14.dp)),
+                .border(1.dp, OneDayColors.Border),
         ) {
             val hScroll = rememberScrollState()
             val vScroll = rememberScrollState()
@@ -205,20 +198,12 @@ fun ExportResultRoute(
                 .background(OneDayColors.Sheet)
                 .border(1.dp, OneDayColors.Hairline)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            AuxButton(
-                text = "保存",
-                icon = Icons.Outlined.SaveAlt,
-                tone = AuxButtonTone.Soft,
-                modifier = Modifier.weight(1f),
-                onClick = onSave,
-            )
             AuxButton(
                 text = "分享",
                 icon = Icons.Outlined.Share,
                 tone = AuxButtonTone.Primary,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
                 onClick = onShare,
             )
         }

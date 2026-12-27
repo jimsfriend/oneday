@@ -164,7 +164,6 @@ class MainActivity : ComponentActivity() {
                         }.getOrNull().orEmpty().ifBlank { "0.1.0" },
                         exportActions = ExportActions(
                             generate = { start, end, done -> exportSheet(vm, start, end, done) },
-                            save = { outcome -> saveExport(outcome, vm) },
                             share = { outcome -> shareExport(File(outcome.path), vm) },
                         ),
                     )
@@ -207,6 +206,8 @@ class MainActivity : ComponentActivity() {
                     val report = buildExportReport(vm.timeline.value, start, end, vm.now(), zone)
                     val rows = XlsxExporter.rows(report)
                     val file = XlsxExporter.write(this@MainActivity, report)
+                    val name = persistExport(file)
+                    vm.showMessage("已保存到下载目录：$name")
                     ExportOutcome(
                         path = file.absolutePath,
                         rangeLabel = report.rangeLabel,
@@ -217,7 +218,7 @@ class MainActivity : ComponentActivity() {
             result.fold(
                 onSuccess = { done(it) },
                 onFailure = { error ->
-                    vm.showMessage("表格生成失败：${error.message ?: "未知错误"}")
+                    vm.showMessage("表格导出失败：${error.message ?: "未知错误"}")
                     done(null)
                 },
             )
@@ -225,33 +226,22 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Copies the generated spreadsheet into the public Downloads folder so it persists beyond cache. */
-    private fun saveExport(outcome: ExportOutcome, vm: TodayViewModel) {
-        lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val source = File(outcome.path)
-                    val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.CHINA).format(Date())
-                    val name = "OneDay-日志-$stamp.xlsx"
-                    val values = ContentValues().apply {
-                        put(MediaStore.Downloads.DISPLAY_NAME, name)
-                        put(MediaStore.Downloads.MIME_TYPE, XLSX_MIME)
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/OneDay")
-                        }
-                    }
-                    val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                        ?: error("无法创建下载文件")
-                    contentResolver.openOutputStream(uri)?.use { out ->
-                        source.inputStream().use { it.copyTo(out) }
-                    } ?: error("无法写入下载文件")
-                    name
-                }
+    private fun persistExport(source: File): String {
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.CHINA).format(Date())
+        val name = "OneDay-日志-$stamp.xlsx"
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, name)
+            put(MediaStore.Downloads.MIME_TYPE, XLSX_MIME)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/OneDay")
             }
-            result.fold(
-                onSuccess = { name -> vm.showMessage("已保存到下载目录：$name") },
-                onFailure = { error -> vm.showMessage("保存失败：${error.message ?: "未知错误"}") },
-            )
         }
+        val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: error("无法创建下载文件")
+        contentResolver.openOutputStream(uri)?.use { out ->
+            source.inputStream().use { it.copyTo(out) }
+        } ?: error("无法写入下载文件")
+        return name
     }
 
     /** Grants a temporary content URI and launches ACTION_SEND for the generated spreadsheet. */
