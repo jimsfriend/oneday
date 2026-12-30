@@ -5,6 +5,7 @@ workflows:
   ios-debug:
     name: OneDay iOS Debug (Simulator)
     max_build_duration: 60
+    instance_type: mac_mini_m2
     environment:
       xcode: latest
       groups: []
@@ -17,10 +18,6 @@ workflows:
           include: true
           source: true
       cancel_previous_builds: true
-    when:
-      changes:
-        - ios/**
-        - codemagic.yaml
     scripts:
       - name: Install XcodeGen
         script: |
