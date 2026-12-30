@@ -8,8 +8,6 @@ workflows:
     environment:
       xcode: latest
       groups: []
-      vars:
-        XCODEGEN_VERSION: "2.42.0"
     triggering:
       events:
         - push
@@ -40,9 +38,10 @@ workflows:
             -configuration Debug \
             -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
+            SYMROOT="$CM_BUILD_DIR/ios/OneDayIOS/build" \
             CODE_SIGNING_ALLOWED=NO \
             ONLY_ACTIVE_ARCH=NO \
-            build
+            build 2>&1 | tee xcodebuild.log
     artifacts:
+      - ios/OneDayIOS/xcodebuild.log
       - ios/OneDayIOS/build/Products/Debug-iphonesimulator/OneDay.app/**/*
-      - ios/OneDayIOS/build/Logs/**/*
