@@ -44,11 +44,6 @@ fun weekdayZh(day: DayOfWeek): String = when (day) {
     DayOfWeek.SUNDAY -> "周日"
 }
 
-fun formatMonthDayTime(epochMillis: Long, zone: ZoneId): String {
-    val t = Instant.ofEpochMilli(epochMillis).atZone(zone)
-    return "${t.monthValue}月${t.dayOfMonth}日 ${t.format(HM_FORMATTER)}"
-}
-
 /** "08:00 – 10:27" on the same day, otherwise includes both dates. */
 fun formatRange(startMillis: Long, endMillis: Long, zone: ZoneId): String {
     val s = Instant.ofEpochMilli(startMillis).atZone(zone)
@@ -58,23 +53,6 @@ fun formatRange(startMillis: Long, endMillis: Long, zone: ZoneId): String {
     } else {
         "${s.monthValue}月${s.dayOfMonth}日 ${s.format(HM_FORMATTER)} – " +
             "${e.monthValue}月${e.dayOfMonth}日 ${e.format(HM_FORMATTER)}"
-    }
-}
-
-fun formatStartForEdit(startMillis: Long, referenceDate: LocalDate, zone: ZoneId): String {
-    val s = Instant.ofEpochMilli(startMillis).atZone(zone)
-    return if (s.toLocalDate() == referenceDate) s.format(HM_FORMATTER)
-    else "${s.monthValue}月${s.dayOfMonth}日 ${s.format(HM_FORMATTER)}"
-}
-
-fun formatEndForEdit(startMillis: Long, endMillis: Long, zone: ZoneId): String {
-    val s = Instant.ofEpochMilli(startMillis).atZone(zone)
-    val e = Instant.ofEpochMilli(endMillis).atZone(zone)
-    val days = ChronoUnit.DAYS.between(s.toLocalDate(), e.toLocalDate())
-    return when {
-        days == 0L -> e.format(HM_FORMATTER)
-        days == 1L -> "次日 ${e.format(HM_FORMATTER)}"
-        else -> "${e.monthValue}月${e.dayOfMonth}日 ${e.format(HM_FORMATTER)}"
     }
 }
 
@@ -106,13 +84,8 @@ fun formatCompactDuration(durationMillis: Long): String {
 
 fun floorToMinute(epochMillis: Long): Long = Math.floorDiv(epochMillis, MINUTE_MS) * MINUTE_MS
 
-fun roundToMinute(epochMillis: Long): Long = Math.floorDiv(epochMillis + MINUTE_MS / 2, MINUTE_MS) * MINUTE_MS
-
 fun dayStartMillis(date: LocalDate, zone: ZoneId): Long =
     date.atStartOfDay(zone).toInstant().toEpochMilli()
-
-/** Day view always covers a fixed 00:00-24:00 axis. */
-fun dayEndMillis(dayStartMillis: Long): Long = dayStartMillis + TIMELINE_LENGTH_MS
 
 fun minuteOfDay(millis: Long, dayStartMillis: Long): Int =
     floor((millis - dayStartMillis).toDouble() / MINUTE_MS).toInt().coerceIn(0, DAY_MINUTES)

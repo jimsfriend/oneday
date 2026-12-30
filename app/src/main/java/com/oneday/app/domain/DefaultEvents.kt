@@ -97,9 +97,6 @@ val DEFAULT_EVENTS: List<EventType> = listOf(
 fun List<EventType>.selectableEvents(): List<EventType> =
     filter { !it.hidden && it.id != PENDING_EVENT_ID }
 
-/** Colours used by the default tags, in tag order. */
-val DEFAULT_TAG_COLORS: List<Long> = DEFAULT_EVENTS.map { it.colorArgb }
-
 /**
  * v6 → v7: every retired default tag (including aliases hidden in earlier migrations) is
  * redirected to one of the survey-based categories so historical records stay resolvable.

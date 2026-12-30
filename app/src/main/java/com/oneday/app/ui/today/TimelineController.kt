@@ -75,21 +75,6 @@ class TimelineController(
     var redMinutes by mutableIntStateOf(initialRedMinute)
         private set
 
-    /** Fractional playhead position used for drawing, so following "now" glides smoothly. */
-    var redVisualMinute by mutableFloatStateOf(initialRedMinute.toFloat())
-        private set
-
-    /** True while the single red playhead tracks wall-clock "now"; a drag detaches it. */
-    var redFollowNow by mutableStateOf(true)
-        private set
-
-    /** True during an active red-handle drag. */
-    var redDragging by mutableStateOf(false)
-        private set
-
-    /** True while a finger is pressing the red handle; the canvas shows the cut time only then. */
-    var redHandlePressed by mutableStateOf(false)
-
     /** False when the current instant is outside the viewport at a zoomed-in scale. */
     var nowVisible by mutableStateOf(true)
         private set
@@ -108,16 +93,13 @@ class TimelineController(
     private var initialized = false
     private var isFollowing = false
     private var flingJob: Job? = null
-    private var redReturnJob: Job? = null
 
-    private var redFloatMinutes = Float.NaN
 
     var currentNowMinute: Float = initialNowMinute.toFloat()
     var currentNowMillis: Long = 0L
 
     private var chipHits: List<ChipHitFrame> = emptyList()
     private var editHandleHits: List<EditHandleFrame> = emptyList()
-    private var redHandleRect: Rect? = null
 
     val verticalInsetPx: Float get() = dp(14f)
     val railWidthPx: Float get() = dp(92f)
@@ -218,10 +200,7 @@ class TimelineController(
 
     fun cancelMotion() {
         flingJob?.cancel()
-        redReturnJob?.cancel()
         flingJob = null
-        redReturnJob = null
-        redFloatMinutes = Float.NaN
     }
 
     val isReady: Boolean get() = initialized && pxPerMinute > 0f
@@ -298,28 +277,7 @@ class TimelineController(
         animateToMillis((startMillis + endMillis) / 2L, viewportFraction, scope)
     }
 
-    fun resetRedLine(minute: Int) {
-        redMinutes = minute
-        redVisualMinute = minute.toFloat()
-        redFloatMinutes = Float.NaN
-        redFollowNow = true
-    }
 
-    /** Detaches the red line from wall-clock now so time-edit mode can park it on a clip. */
-    fun detachRedLine() {
-        redReturnJob?.cancel()
-        redReturnJob = null
-        redFollowNow = false
-    }
-
-    /** Keeps the playhead on "now" while it is in follow mode; a detached playhead is untouched. */
-    fun syncRedToNow(minute: Float) {
-        if (!redFollowNow) return
-        redVisualMinute = minute
-        // Truncate (not round) so the cut minute never sits in the future relative to "now".
-        val whole = minute.toInt()
-        if (redMinutes != whole) redMinutes = whole
-    }
 
     // ------------------------------------------------------------------
     // Transform: pinch zoom around finger centroid + pan, scroll, fling.
@@ -440,42 +398,6 @@ class TimelineController(
         }
     }
 
-    /**
-     * When entering edit mode the action dock grows upward over the canvas. If the pressed clip
-     * would end up under that dock, scroll just enough to keep it visible (no-op at full-day fit).
-     */
-    fun revealRangeAboveBottom(
-        startMillis: Long,
-        endMillis: Long,
-        overlayBottomPx: Float,
-        scope: CoroutineScope,
-    ) {
-        if (!initialized || pxPerMinute <= stops.first() + 0.01f) return
-        val topMinute = (startMillis - anchorMillis) / 60_000f
-        val bottomMinute = (endMillis - anchorMillis) / 60_000f
-        val bottomY = verticalInsetPx + bottomMinute * pxPerMinute - scrollY
-        val hiddenBottom = viewportHeightPx - overlayBottomPx
-        var target = scrollY
-        if (bottomY > hiddenBottom) target += bottomY - hiddenBottom
-        val topY = verticalInsetPx + topMinute * pxPerMinute - target
-        val minTop = verticalInsetPx + dp(6f)
-        if (topY < minTop) target -= minTop - topY
-        if (abs(target - scrollY) < 0.5f) return
-        flingJob?.cancel()
-        flingJob = scope.launch {
-            animate(
-                initialValue = scrollY,
-                targetValue = target,
-                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-            ) { value, _ -> scrollY = value }
-            updateNowVisibility()
-        }
-    }
-
-    /**
-     * Called once per frame before drawing. If the user was watching "now", keep the growing
-     * now-line inside the viewport by scrolling down with it; otherwise leave the viewport alone.
-     */
     fun autoFollow(nowMillis: Long, frozenAt: Long?) {
         currentNowMillis = nowMillis
         currentNowMinute = (nowMillis - anchorMillis) / 60_000f
@@ -493,88 +415,21 @@ class TimelineController(
         val visible = yNow >= verticalInsetPx + dp(2f) &&
             yNow <= viewportHeightPx - verticalInsetPx - dp(2f)
         if (nowVisible != visible) nowVisible = visible
-        // isFollowing is a user-intent flag, not derived from visibility. It is enabled only
-        // by goToNow() and disabled by any manual zoom/pan. Deriving it here made autoFollow
-        // fight the zoom snap: after zooming in, now crept back into view and autoFollow kept
-        // rewriting scrollY, so the view appeared to "scroll" after the fingers lifted.
     }
 
     // ------------------------------------------------------------------
     // Red line & pulse.
     // ------------------------------------------------------------------
 
-    fun beginRedDrag() {
-        // A drag takes manual control: stop following "now" and cancel any pending return
-        // animation so it cannot fight the finger mid-gesture.
-        redDragging = true
-        redReturnJob?.cancel()
-        redReturnJob = null
-        redFollowNow = false
-        redFloatMinutes = redMinutes.toFloat()
-        redVisualMinute = redFloatMinutes
-    }
-
-    fun endRedDrag() {
-        redDragging = false
-    }
-
-    fun dragRedLineByPixels(deltaY: Float) {
-        if (!initialized || pxPerMinute <= 0f) return
-        if (redFloatMinutes.isNaN()) redFloatMinutes = redVisualMinute
-        // pxPerMinute is already pixels per minute, so the delta needs no unit conversion.
-        redFloatMinutes += deltaY / pxPerMinute
-        redVisualMinute = redFloatMinutes
-        val newMinute = redFloatMinutes.roundToInt()
-        if (newMinute != redMinutes) redMinutes = newMinute
-    }
-
-    /** Smoothly returns the playhead to "now" after a period of inactivity or a cut. */
-    fun animateRedLineTo(targetMinute: Int, scope: CoroutineScope, durationMillis: Int = 380) {
-        redReturnJob?.cancel()
-        redFollowNow = false
-        val from = if (redFloatMinutes.isNaN()) redVisualMinute else redFloatMinutes
-        val target = targetMinute.toFloat()
-        redReturnJob = scope.launch {
-            animate(0f, 1f, animationSpec = tween(durationMillis, easing = FastOutSlowInEasing)) { value, _ ->
-                redFloatMinutes = from + (target - from) * value
-                redVisualMinute = redFloatMinutes
-                val minute = redFloatMinutes.roundToInt()
-                if (minute != redMinutes) redMinutes = minute
-            }
-            redFloatMinutes = Float.NaN
-            redVisualMinute = target
-            redMinutes = targetMinute
-            // Back on "now": resume live tracking so the one playhead keeps moving again.
-            redFollowNow = true
-        }
-    }
-
-    fun triggerPulse(timeMillis: Long, argb: Long) {
-        pulseTimeMillis = timeMillis
-        pulseStartNanos = System.nanoTime()
-        pulseColorArgb = argb
-    }
-
-    // ------------------------------------------------------------------
-    // Hit testing against frames recorded during the last draw.
-    // ------------------------------------------------------------------
-
     fun updateFrames(
         chips: List<ChipHitFrame>,
         editHandles: List<EditHandleFrame>,
-        redHandle: Rect?,
     ) {
         chipHits = chips
         editHandleHits = editHandles
-        redHandleRect = redHandle
     }
 
     fun hitChip(position: Offset): ChipHitFrame? =
         chipHits.filter { it.hitRect.contains(position) }
             .minByOrNull { abs(position.y - it.visualRect.center.y) }
-
-    fun hitRedHandle(position: Offset): Boolean = redHandleRect?.contains(position) == true
-
-    fun hitEditHandle(position: Offset): EditHandleFrame? =
-        editHandleHits.firstOrNull { it.rect.contains(position) }
 }

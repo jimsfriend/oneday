@@ -18,7 +18,7 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Label
+import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.outlined.UnfoldMore
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -212,22 +212,10 @@ private val TagTextStyle = TextStyle(
     fontFeatureSettings = "tnum",
 )
 
-private val PillTextStyle = TextStyle(
-    fontSize = 10.sp,
-    fontWeight = FontWeight.SemiBold,
-    fontFeatureSettings = "tnum",
-)
-
 /** Matches the floating "NOW" chip: same weight and size so both marks read as one element. */
 private val NowPillTextStyle = TextStyle(
     fontSize = 10.sp,
     fontWeight = FontWeight.Bold,
-)
-
-private val BubbleTextStyle = TextStyle(
-    fontSize = 11.5.sp,
-    fontWeight = FontWeight.SemiBold,
-    fontFeatureSettings = "tnum",
 )
 
 @Composable
@@ -265,9 +253,8 @@ fun TodayTimeline(
     )
     val paintMemory = remember { TimelinePaintMemory() }
     val iconPainters = rememberEventPainters(events)
-    val fallbackPainter = rememberVectorPainter(Icons.Outlined.Label)
+    val fallbackPainter = rememberVectorPainter(Icons.AutoMirrored.Outlined.Label)
     val currentCallbacks = rememberUpdatedState(callbacks)
-    val selectedState = rememberUpdatedState(selectedIds)
     val editingState = rememberUpdatedState(isEditing)
     // Press-down shrink for chips in multi-select mode: down scales the chip, lifting restores.
     val pressScale = remember { Animatable(1f) }
@@ -1032,7 +1019,6 @@ fun TodayTimeline(
         controller.updateFrames(
             chips = chipFrames,
             editHandles = emptyList(),
-            redHandle = Rect.Zero,
         )
     }
 }
@@ -1044,12 +1030,6 @@ private fun rememberEventPainters(events: List<EventType>): Map<String, Painter>
         result[key] = rememberVectorPainter(eventIconFor(key))
     }
     return result
-}
-
-private fun alignToMinute(rawMillis: Long, anchorMillis: Long): Long {
-    val relative = rawMillis - anchorMillis
-    val aligned = Math.floorDiv(relative + 30_000L, 60_000L) * 60_000L
-    return anchorMillis + aligned
 }
 
 /** Highlights every occurrence of each token (case-insensitive) with a sunny ink pill. */

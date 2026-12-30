@@ -116,7 +116,7 @@ fun AboutRoute(
 
         AboutBlock(
             title = "关于应用",
-            body = "OneDay 用一条连续的时间轴记录你的每一天，支持分类标记、日历回顾、区间统计与 PDF 导出。",
+            body = "OneDay 用一条连续的时间轴记录你的每一天，支持分类标记、日历回顾、区间统计与表格导出。",
             top = 26.dp,
         )
         AboutBlock(

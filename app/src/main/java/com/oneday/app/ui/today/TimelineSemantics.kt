@@ -19,6 +19,4 @@ var SemanticsPropertyReceiver.timelineScrollY by TimelineScrollY
 var SemanticsPropertyReceiver.timelineRedMinutes by TimelineRedMinutes
 var SemanticsPropertyReceiver.timelineNowVisible by TimelineNowVisible
 
-val TimelineScaleMaxIndex get() = 4
-
 const val TIMELINE_TEST_TAG = "today_timeline"

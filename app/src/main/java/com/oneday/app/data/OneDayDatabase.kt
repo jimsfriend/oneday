@@ -108,9 +108,6 @@ interface OneDayDao {
     suspend fun deleteSegment(id: String)
 
     @Query("SELECT value FROM app_settings WHERE key = :key LIMIT 1")
-    fun observeSetting(key: String): Flow<String?>
-
-    @Query("SELECT value FROM app_settings WHERE key = :key LIMIT 1")
     suspend fun getSetting(key: String): String?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

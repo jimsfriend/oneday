@@ -188,7 +188,7 @@ fun AppRoot(
             }
         }
 
-        // App-level toast: collector lives here so messages from any page (e.g. PDF save on the
+        // App-level toast: collector lives here so messages from any page (e.g. xlsx export on the
         // result page) are visible, not just while the home timeline is composed.
         val shareCapture by vm.shareCapture.collectAsState()
         var toastText by remember { mutableStateOf<String?>(null) }

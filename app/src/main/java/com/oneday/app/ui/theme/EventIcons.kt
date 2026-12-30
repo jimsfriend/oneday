@@ -1,8 +1,11 @@
 package com.oneday.app.ui.theme
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.DirectionsWalk
+import androidx.compose.material.icons.automirrored.outlined.Assignment
+import androidx.compose.material.icons.automirrored.outlined.Label
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Alarm
-import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.CleaningServices
@@ -11,10 +14,8 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FitnessCenter
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Label
 import androidx.compose.material.icons.outlined.Laptop
 import androidx.compose.material.icons.outlined.LocalPharmacy
-import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Restaurant
@@ -22,7 +23,6 @@ import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.SelfImprovement
 import androidx.compose.material.icons.outlined.Weekend
 import androidx.compose.material.icons.outlined.WorkOutline
-import androidx.compose.material.icons.outlined.DirectionsWalk
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -42,7 +42,7 @@ fun chipInk(fill: Color): Color {
 
 fun eventIconFor(iconKey: String): ImageVector = when (iconKey) {
     "work" -> Icons.Outlined.WorkOutline
-    "study", "menubook" -> Icons.Outlined.MenuBook
+    "study", "menubook" -> Icons.AutoMirrored.Outlined.MenuBook
     "food", "restaurant" -> Icons.Outlined.Restaurant
     "exercise", "fitness" -> Icons.Outlined.FitnessCenter
     "sleep" -> Icons.Outlined.Bedtime
@@ -57,13 +57,13 @@ fun eventIconFor(iconKey: String): ImageVector = when (iconKey) {
     "health" -> Icons.Outlined.FitnessCenter
     "alarm" -> Icons.Outlined.Alarm
     "clean" -> Icons.Outlined.CleaningServices
-    "label" -> Icons.Outlined.Label
+    "label" -> Icons.AutoMirrored.Outlined.Label
     "school" -> Icons.Outlined.School
-    "assignment" -> Icons.Outlined.Assignment
+    "assignment" -> Icons.AutoMirrored.Outlined.Assignment
     "laptop" -> Icons.Outlined.Laptop
     "pharmacy" -> Icons.Outlined.LocalPharmacy
-    "walk" -> Icons.Outlined.DirectionsWalk
+    "walk" -> Icons.AutoMirrored.Outlined.DirectionsWalk
     "selfimprove" -> Icons.Outlined.SelfImprovement
     "music" -> Icons.Outlined.MusicNote
-    else -> Icons.Outlined.Label
+    else -> Icons.AutoMirrored.Outlined.Label
 }

@@ -39,13 +39,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-data class PendingCut(
-    val liveId: String,
-    val newLiveId: String,
-    val cutAt: Long,
-    val rangeStart: Long,
-)
-
 /** Long-press multi-select mode: merge or delete selected clips. */
 data class TimeEditMode(
     val selectedIds: Set<String>,
@@ -89,12 +82,6 @@ class TodayViewModel(
         initialValue = TimelineData(),
     )
 
-    private val _pendingCut = MutableStateFlow<PendingCut?>(null)
-    val pendingCut: StateFlow<PendingCut?> = _pendingCut.asStateFlow()
-
-    private val _cutSaving = MutableStateFlow(false)
-    val cutSaving: StateFlow<Boolean> = _cutSaving.asStateFlow()
-
     private val _editor = MutableStateFlow<ClipEditor?>(null)
     val editor: StateFlow<ClipEditor?> = _editor.asStateFlow()
 
@@ -128,7 +115,7 @@ class TodayViewModel(
     private val _shareCapture = MutableStateFlow(false)
     val shareCapture: StateFlow<Boolean> = _shareCapture.asStateFlow()
 
-    /** True while a PDF export is being generated; drives the export button's loading state. */
+    /** True while an xlsx export is being generated; drives the export button's loading state. */
     private val _exporting = MutableStateFlow(false)
     val exporting: StateFlow<Boolean> = _exporting.asStateFlow()
 
@@ -184,7 +171,7 @@ class TodayViewModel(
         beforeOpen: suspend () -> Unit = {},
     ) {
         if (_editor.value != null || _timeEditMode.value != null || _addDraft.value != null ||
-            _editorSaving.value || _pendingCut.value != null ||
+            _editorSaving.value ||
             _mergeChoice.value != null || _deleteChoice.value
         ) return
         _editorSaving.value = true
@@ -323,60 +310,6 @@ class TodayViewModel(
     // Scissor (archive flow): retired from the UI — kept only for older callers.
     // ---------------------------------------------------------------------
 
-    /**
-     * Registers a pending cut at [cutAt] (the red line) and returns that instant for the pulse
-     * animation. Nothing is written until the user confirms in the archive sheet; cancelling
-     * simply drops it. Only the live tail can be closed this way.
-     */
-    fun requestCut(cutAt: Long): Long? {
-        if (_editor.value != null || _pendingCut.value != null || _timeEditMode.value != null) return null
-        val live = timeline.value.segments.firstOrNull { it.endMillis == null }
-        if (live == null) {
-            emit("时间轴还在初始化，请稍候")
-            return null
-        }
-        val now = clock()
-        if (cutAt <= live.startMillis || cutAt > now) {
-            emit("红线要落在“记录中”这一段内才能切分")
-            return null
-        }
-        if (cutAt - live.startMillis < MIN_SEGMENT_DURATION_MS) {
-            emit("至少记录一点后再切分")
-            return null
-        }
-        _pendingCut.value = PendingCut(
-            liveId = live.id,
-            newLiveId = UUID.randomUUID().toString(),
-            cutAt = cutAt,
-            rangeStart = live.startMillis,
-        )
-        return cutAt
-    }
-
-    fun confirmCut(eventId: String?, note: String) {
-        val pending = _pendingCut.value ?: return
-        if (_cutSaving.value) return
-        _cutSaving.value = true
-        viewModelScope.launch {
-            val ok = store.confirmCut(
-                liveId = pending.liveId,
-                newLiveId = pending.newLiveId,
-                cutAt = pending.cutAt,
-                eventId = eventId,
-                note = note.trim(),
-                nowMillis = clock(),
-            )
-            _cutSaving.value = false
-            _pendingCut.value = null
-            if (!ok) emit("切分没有保存成功，时间线可能已变化，请再试一次")
-        }
-    }
-
-    fun cancelCut() {
-        if (_cutSaving.value) return
-        _pendingCut.value = null
-    }
-
     // ---------------------------------------------------------------------
     // Clip editor: tap a clip, edit events / note only. Time changes happen via cuts.
     // ---------------------------------------------------------------------
@@ -387,7 +320,7 @@ class TodayViewModel(
 
     /** Enters time-edit mode and returns the selected clip's centre instant for the red line. */
     fun enterTimeEditMode(segmentId: String): Boolean {
-        if (_pendingCut.value != null || _editor.value != null || _timeEditMode.value != null) return false
+        if (_editor.value != null || _timeEditMode.value != null) return false
         if (isVirtualFuture(segmentId)) return false
         val segments = timeline.value.segments
         val seg = segments.firstOrNull { it.id == segmentId }
@@ -414,10 +347,6 @@ class TodayViewModel(
         _timeEditMode.value = null
     }
 
-    /** Virtual "未记录" slots cannot be selected in time-edit mode; they must be filled first. */
-    fun notifyUnrecordedInEditMode() {
-        emit("未记录的时间请先补录分类或备注，再调整时间")
-    }
     /**
      * Merge the selected clips. They no longer need to be adjacent: the merged clip spans from
      * the earliest selected start to the latest selected end and every clip in between is
@@ -527,7 +456,7 @@ class TodayViewModel(
     }
 
     fun openClipEditor(segmentId: String) {
-        if (_pendingCut.value != null || _editor.value != null || _timeEditMode.value != null) return
+        if (_editor.value != null || _timeEditMode.value != null) return
         _editorError.value = null
         val gap = parseVirtualGap(segmentId)
         if (gap != null) {
@@ -568,75 +497,9 @@ class TodayViewModel(
         _editorError.value = null
     }
 
-    /** Information-only commit for the edit sheet: category and note. */
-    fun saveClipAll(request: ClipSaveRequest) {
-        val editor = _editor.value ?: return
-        if (_editorSaving.value) return
-        val cleanNote = request.note.trim()
-        val contentError = validateRecordedContent(request.eventId, cleanNote)
-        if (contentError != null) {
-            _editorError.value = contentError
-            return
-        }
-        val synthetic = editor.synthetic
-        _editorSaving.value = true
-        _editorError.value = null
-        viewModelScope.launch {
-            var error: String? = null
-            if (synthetic != null) {
-                error = store.insertDaySegment(
-                    startMillis = synthetic.startMillis,
-                    endMillis = synthetic.endMillis!!,
-                    eventId = request.eventId,
-                    note = cleanNote,
-                    nowMillis = editor.openedAt,
-                )
-            } else {
-                val segments = timeline.value.segments.filter { it.id in editor.segmentIds }
-                if (segments.isEmpty()) {
-                    _editorSaving.value = false
-                    return@launch
-                }
-                for (segment in segments) {
-                    error = store.editSegment(
-                        segmentId = segment.id,
-                        eventId = request.eventId,
-                        note = cleanNote,
-                        newStart = request.trimStart ?: segment.startMillis,
-                        newEnd = request.trimEnd ?: segment.endMillis,
-                        nowMillis = editor.openedAt,
-                        zone = zone,
-                    )
-                    if (error != null) break
-                }
-            }
-            _editorSaving.value = false
-            if (error == null) {
-                _editor.value = null
-                _editorError.value = null
-                emit("已保存")
-            } else {
-                _editorError.value = error
-            }
-        }
-    }
-
     // ---------------------------------------------------------------------
     // Categories & their quick tags
     // ---------------------------------------------------------------------
-
-    fun saveCategory(event: EventType) {
-        viewModelScope.launch {
-            val error = store.upsertEventType(event)
-            if (error == null) emit("已保存分类「${event.name.trim()}」") else emit(error)
-        }
-    }
-
-    fun deleteCategory(id: String) {
-        viewModelScope.launch {
-            if (store.hideEventType(id)) emit("已删除分类") else emit("分类不存在，可能已被删除")
-        }
-    }
 
     // ---------------------------------------------------------------------
     // Delete selected clips from time-edit mode

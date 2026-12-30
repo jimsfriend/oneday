@@ -115,7 +115,6 @@ class MainActivity : ComponentActivity() {
             OneDayTheme {
                 val vm: TodayViewModel = viewModel(factory = factory)
                 val nav = remember { AppNav() }
-                val pendingCut by vm.pendingCut.collectAsState()
                 val openEditor by vm.editor.collectAsState()
                 val addDraft by vm.addDraft.collectAsState()
                 val timeEditing by vm.timeEditMode.collectAsState()
@@ -139,7 +138,7 @@ class MainActivity : ComponentActivity() {
                 BackHandler(
                     enabled = preview == null && mergeChoice == null &&
                         !deleteChoice &&
-                        nav.canPop && pendingCut == null && openEditor == null && addDraft == null &&
+                        nav.canPop && openEditor == null && addDraft == null &&
                         timeEditing == null,
                 ) {
                     nav.pop()
@@ -148,9 +147,8 @@ class MainActivity : ComponentActivity() {
                 BackHandler(
                     enabled = preview == null && mergeChoice == null &&
                         !deleteChoice &&
-                        (pendingCut != null || openEditor != null || addDraft != null || timeEditing != null),
+                        (openEditor != null || addDraft != null || timeEditing != null),
                 ) {
-                    vm.cancelCut()
                     vm.closeClipEditor()
                     vm.cancelAddClip()
                     vm.exitTimeEditMode()
