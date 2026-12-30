@@ -29,3 +29,9 @@ artifacts/
 *.jks
 *.keystore
 local.properties
+
+# iOS (XcodeGen generates the .xcodeproj on Codemagic / Mac)
+ios/OneDayIOS/*.xcodeproj/
+ios/OneDayIOS/*.xcworkspace/
+DerivedData/
+*.xcuserstate

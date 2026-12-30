@@ -1,0 +1,44 @@
+name: OneDayIOS
+options:
+  bundleIdPrefix: com.oneday
+  deploymentTarget:
+    iOS: "17.0"
+  projectVersion: "1.0.0"
+  xcodeVersion: "16"
+  generateEmptyDirectories: true
+  settingPresets: none
+
+targets:
+  OneDayIOS:
+    type: application
+    platform: iOS
+    sources:
+      - path: OneDayIOS
+        type: group
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.oneday.app
+        PRODUCT_NAME: OneDay
+        INFOPLIST_KEY_CFBundleDisplayName: OneDay
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        SWIFT_EMIT_LOC_STRINGS: NO
+      configs:
+        Debug:
+          SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+          DEBUG_INFORMATION_FORMAT: dwarf
+        Release:
+          SWIFT_OPTIMIZATION_LEVEL: "-O"
+          DEBUG_INFORMATION_FORMAT: "dwarf-with-dsym"
+
+schemes:
+  OneDayIOS:
+    build:
+      targets:
+        OneDayIOS: [build, test, launch, profile, analyze, archive]

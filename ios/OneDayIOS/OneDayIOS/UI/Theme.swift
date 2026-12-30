@@ -1,0 +1,167 @@
+import SwiftUI
+
+/// Exact colour values from Android ui/theme/OneDayTheme.kt.
+enum OneDayColors {
+    static let background = Color(hex: 0xFFFFFCF5)
+    static let sheet = Color(hex: 0xFFFFFFFF)
+    static let ink = Color(hex: 0xFF241130)
+    static let inkSoft = Color(hex: 0xFF43335A)
+    static let muted = Color(hex: 0xFF6B5A86)
+    static let axisLine = Color(hex: 0xFFCDBFE0)
+    static let axisText = Color(hex: 0xFF3A2A52)
+    static let axisTick = Color(hex: 0xFFA794C4)
+    static let liveFill = Color(hex: 0xFFFFD98A)
+    static let liveFillHot = Color(hex: 0xFFFFC24D)
+    static let liveBorder = Color(hex: 0xFFFF7A00)
+    static let liveText = Color(hex: 0xFF7A3300)
+    static let liveDot = Color(hex: 0xFF16A34A)
+    static let undefinedFill = Color(hex: 0xFFEAE5DB)
+    static let undefinedBorder = Color(hex: 0xFFB9AD99)
+    static let undefinedText = Color(hex: 0xFF554A3A)
+    static let pendingEditFill = Color(hex: 0xFFF3EAFF)
+    static let pendingEditText = Color(hex: 0xFF6B3FA0)
+    static let primary = Color(hex: 0xFF7B2FF7)
+    static let primaryDark = Color(hex: 0xFF4B0FB0)
+    static let primaryContainer = Color(hex: 0xFFEBDDFF)
+    static let selection = Color(hex: 0xFFFF2E88)
+    static let red = Color(hex: 0xFFFF2D55)
+    static let sun = Color(hex: 0xFFFFE01A)
+    static let pink = Color(hex: 0xFFFF3D9A)
+    static let field = Color(hex: 0xFFF2ECFA)
+    static let border = Color(hex: 0xFFD3C4E6)
+    static let hairline = Color(hex: 0xFFE8DFF2)
+    static let danger = Color(hex: 0xFFE10B3C)
+    static let dangerContainer = Color(hex: 0xFFFFE0E8)
+    static let white = Color(hex: 0xFFFFFFFF)
+    static let scrim = Color(hex: 0x33000000)
+}
+
+extension Color {
+    init(argb: UInt64) { self.init(hex: argb) }
+    init(hex: UInt64) {
+        let a = Double((hex >> 24) & 0xFF) / 255.0
+        let r = Double((hex >> 16) & 0xFF) / 255.0
+        let g = Double((hex >> 8) & 0xFF) / 255.0
+        let b = Double(hex & 0xFF) / 255.0
+        self.init(.sRGB, red: r, green: g, blue: b, opacity: a)
+    }
+    var argbUInt64: UInt64 {
+        guard let cg = UIColor(self).cgColor.converted(to: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                                       intent: .defaultIntent, options: nil),
+              let comps = cg.components else { return 0xFFFFFFFF }
+        let a = (comps.count > 3 ? comps[3] : 1.0)
+        let r = comps[0], g = comps[1], b = comps[2]
+        func byte(_ v: Double) -> UInt64 { UInt64(min(255, max(0, v * 255).rounded())) }
+        return (byte(a) << 24) | (byte(r) << 16) | (byte(g) << 8) | byte(b)
+    }
+}
+
+func bulkInk(_ fill: UInt64) -> Color {
+    let r = Double((fill >> 16) & 0xFF) / 255.0
+    let g = Double((fill >> 8) & 0xFF) / 255.0
+    let b = Double(fill & 0xFF) / 255.0
+    let luminance = 0.299 * r + 0.587 * g + 0.114 * b
+    return luminance < 0.30 ? Color(hex: 0xFF241130) : .white
+}
+
+/// SF Symbols matching Android's eventIconFor iconKey semantics.
+func eventIconName(_ key: String) -> String {
+    switch key {
+    case "work": return "briefcase"
+    case "study", "menubook", "school": return "book"
+    case "food", "restaurant": return "fork.knife"
+    case "exercise", "fitness", "health": return "dumbbell"
+    case "sleep", "bedtime": return "bed.double"
+    case "rest", "weekend": return "sofa"
+    case "entertainment", "movie": return "film"
+    case "life", "home": return "house"
+    case "social", "groups": return "person.2"
+    case "date": return "heart"
+    case "phonecall": return "phone"
+    case "travel", "bus": return "bus"
+    case "alarm": return "alarm"
+    case "clean", "chores": return "sparkles"
+    case "label": return "tag"
+    case "assignment": return "doc.text"
+    case "laptop": return "laptopcomputer"
+    case "pharmacy": return "cross.case"
+    case "walk": return "figure.walk"
+    case "selfimprove": return "book.circle"
+    case "music": return "music.note"
+    default: return "tag"
+    }
+}
+
+// MARK: - AuxButton / AuxIconButton (Android OneDayButtons.kt: 48dp / 44dp)
+
+enum AuxButtonTone {
+    case primary, soft, danger, dangerSoft
+
+    var fill: Color {
+        switch self {
+        case .primary: return OneDayColors.primary
+        case .soft: return OneDayColors.field
+        case .danger: return OneDayColors.danger
+        case .dangerSoft: return OneDayColors.dangerContainer
+        }
+    }
+    var ink: Color {
+        switch self {
+        case .primary, .danger: return .white
+        case .soft: return OneDayColors.ink
+        case .dangerSoft: return OneDayColors.danger
+        }
+    }
+}
+
+struct AuxButton: View {
+    let title: String
+    var icon: String? = nil
+    var tone: AuxButtonTone = .primary
+    var disabled: Bool = false
+    let action: () -> Void
+    @State private var pressed = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 7) {
+                if let icon = icon { Image(systemName: icon).font(.system(size: 18, weight: .bold)) }
+                Text(title).font(.system(size: 14.5, weight: .heavy))
+            }
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(tone.fill)
+            .foregroundStyle(tone.ink)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+        }
+        .disabled(disabled)
+        .opacity(disabled ? 0.5 : 1)
+        .scaleEffect(pressed ? 0.97 : 1)
+        .animation(.easeOut(duration: 0.1), value: pressed)
+        .simultaneousGesture(DragGesture(minimumDistance: 0)
+            .onChanged { _ in pressed = true }
+            .onEnded { _ in pressed = false })
+    }
+}
+
+struct AuxIconButton: View {
+    let icon: String
+    var tone: AuxButtonTone = .soft
+    let action: () -> Void
+    @State private var pressed = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 21, weight: .semibold))
+                .frame(width: 44, height: 44)
+                .background(tone.fill)
+                .foregroundStyle(tone.ink)
+                .clipShape(Circle())
+        }
+        .scaleEffect(pressed ? 0.92 : 1)
+        .animation(.easeOut(duration: 0.1), value: pressed)
+        .simultaneousGesture(DragGesture(minimumDistance: 0)
+            .onChanged { _ in pressed = true }
+            .onEnded { _ in pressed = false })
+    }
+}

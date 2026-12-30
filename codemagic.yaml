@@ -1,0 +1,48 @@
+# Codemagic CI/CD — OneDay iOS debug build (cloud macOS, no Apple account required).
+# The generated Xcode project is produced at build time by XcodeGen so no .xcodeproj
+# binary files need to be committed from Windows.
+workflows:
+  ios-debug:
+    name: OneDay iOS Debug (Simulator)
+    max_build_duration: 60
+    environment:
+      xcode: latest
+      groups: []
+      vars:
+        XCODEGEN_VERSION: "2.42.0"
+    triggering:
+      events:
+        - push
+        - pull_request
+      branch_patterns:
+        - pattern: "*"
+          include: true
+          source: true
+      cancel_previous_builds: true
+    when:
+      changes:
+        - ios/**
+        - codemagic.yaml
+    scripts:
+      - name: Install XcodeGen
+        script: |
+          brew install xcodegen
+      - name: Generate Xcode project
+        script: |
+          cd ios/OneDayIOS
+          xcodegen generate --spec project.yml
+      - name: Build for iOS Simulator (unsigned)
+        script: |
+          cd ios/OneDayIOS
+          set -o pipefail
+          xcodebuild -project OneDayIOS.xcodeproj \
+            -scheme OneDayIOS \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO \
+            ONLY_ACTIVE_ARCH=NO \
+            build
+    artifacts:
+      - ios/OneDayIOS/build/Products/Debug-iphonesimulator/OneDay.app/**/*
+      - ios/OneDayIOS/build/Logs/**/*
