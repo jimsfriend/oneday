@@ -151,6 +151,21 @@ private struct SegmentEntity {
     var createdAt: Int64
     var updatedAt: Int64
 
+    init(id: String, startMillis: Int64, endMillis: Int64?, eventId: String?,
+         categoryName: String = "", categoryColorArgb: UInt64 = 0,
+         categoryIconKey: String = "", note: String, createdAt: Int64, updatedAt: Int64) {
+        self.id = id
+        self.startMillis = startMillis
+        self.endMillis = endMillis
+        self.eventId = eventId
+        self.categoryName = categoryName
+        self.categoryColorArgb = categoryColorArgb
+        self.categoryIconKey = categoryIconKey
+        self.note = note
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+
     init(row: SQLiteRow) {
         id = row.string("id")
         startMillis = row.int("startMillis")
@@ -192,6 +207,19 @@ private struct EventTypeEntity {
     var groupId: String
     var tagsCsv: String
     var hidden: Bool
+
+    init(id: String, name: String, colorArgb: UInt64, iconKey: String,
+         sortOrder: Int, builtin: Bool, groupId: String, tagsCsv: String, hidden: Bool) {
+        self.id = id
+        self.name = name
+        self.colorArgb = colorArgb
+        self.iconKey = iconKey
+        self.sortOrder = sortOrder
+        self.builtin = builtin
+        self.groupId = groupId
+        self.tagsCsv = tagsCsv
+        self.hidden = hidden
+    }
 
     init(row: SQLiteRow) {
         id = row.string("id")
