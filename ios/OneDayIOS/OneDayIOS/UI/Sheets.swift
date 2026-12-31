@@ -209,10 +209,10 @@ private struct ClipFormContent: View {
 
                         VStack(spacing: 4) {
                             RangeTrack(
-                                startMillis: $startMillis,
-                                endMillis: $endMillis,
                                 baseStart: originalStart,
                                 baseEnd: frozenEnd,
+                                startMillis: $startMillis,
+                                endMillis: $endMillis,
                                 live: live,
                                 color: selectedId.flatMap { id in
                                     state.timeline.events.first { $0.id == id }.map { Color(argb: $0.colorArgb) }
