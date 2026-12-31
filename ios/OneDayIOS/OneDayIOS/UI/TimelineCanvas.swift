@@ -206,9 +206,9 @@ struct TimelineCanvasView: View {
                                                           to: controller.visibleRange(nowMillis: nowMillis).1,
                                                           nowMillis: nowMillis, anchorMillis: controller.anchorMillis)
                         if let hit = clips.first(where: {
-                            controller.yForMillis($0.visibleStart) <= value.location.y &&
-                            controller.yForMillis($0.visibleEnd) >= value.location.y &&
-                            value.location.x >= controller.chipLeftPx
+                            CGFloat(controller.yForMillis($0.visibleStart)) <= value.location.y &&
+                            CGFloat(controller.yForMillis($0.visibleEnd)) >= value.location.y &&
+                            value.location.x >= CGFloat(controller.chipLeftPx)
                         }) {
                             if duration > 0.45 { onLongPress(hit) }
                             else { onTap(hit) }
@@ -432,7 +432,8 @@ private struct TimelineDrawView: View {
 extension GraphicsContext {
     mutating func resolveText(at point: CGPoint, text: String, font: Font, color: Color,
                               anchor: UnitPoint) -> ResolvedText? {
-        var t = Text(verbatim: text).font(font).foregroundColor(color)
-        return resolve(t, at: point, anchor: anchor)
+        let t = Text(verbatim: text).font(font).foregroundColor(color)
+        _ = point; _ = anchor
+        return resolve(t)
     }
 }

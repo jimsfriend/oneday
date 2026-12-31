@@ -105,7 +105,7 @@ struct CategoryManageScreen: View {
     }
 
     private func handleDrop(_ id: String) {
-        guard var ids = orderedIds.isEmpty ? visible.map({ $0.id }) : orderedIds else { return }
+        var ids = orderedIds.isEmpty ? visible.map({ $0.id }) : orderedIds
         guard let from = ids.firstIndex(of: id) else { dragId = nil; return }
         ids.remove(at: from)
         // 3-column row/column mapping from the drag location.
