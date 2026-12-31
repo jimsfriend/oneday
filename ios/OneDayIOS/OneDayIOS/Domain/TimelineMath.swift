@@ -29,12 +29,12 @@ func minuteOfDay(_ millis: Int64, _ dayStart: Int64) -> Int {
 }
 
 extension Int {
-    func clamped(_ lo: Int, _ hi: Int) -> Int { min(max(self, lo), hi) }
+    func clamped(_ lo: Int, _ hi: Int) -> Int { Swift.min(Swift.max(self, lo), hi) }
 }
 
 extension Comparable {
     func clamped(to range: ClosedRange<Self>) -> Self {
-        min(max(self, range.lowerBound), range.upperBound)
+        Swift.min(Swift.max(self, range.lowerBound), range.upperBound)
     }
 }
 

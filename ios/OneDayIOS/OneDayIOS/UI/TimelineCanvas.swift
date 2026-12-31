@@ -130,11 +130,11 @@ final class TimelineController: ObservableObject {
 
     func tickSteps() -> (Int, Int, Int, Int) {
         let ppm = pxPerMinute
-        let minuteStep = finestStep(ppm, minuteSteps, minTickGapPx)
-        let labelStep = finestStep(ppm, minuteSteps, minLabelGapPx)
+        let minuteStep = finestStep(ppm, minuteSteps, minGap: minTickGapPx)
+        let labelStep = finestStep(ppm, minuteSteps, minGap: minLabelGapPx)
         let pps = ppm / 60
-        let secondStep = finestStep(pps, secondSteps, minTickGapPx)
-        let secondLabelStep = finestStep(pps, secondSteps, minLabelGapPx)
+        let secondStep = finestStep(pps, secondSteps, minGap: minTickGapPx)
+        let secondLabelStep = finestStep(pps, secondSteps, minGap: minLabelGapPx)
         return (minuteStep, labelStep, secondStep, secondLabelStep)
     }
 }
@@ -158,6 +158,7 @@ struct TimelineCanvasView: View {
 
     @State private var dragStart: CGPoint? = nil
     @State private var dragScrollY: Float = 0
+    @State private var dragStartTime: Date? = nil
     @State private var pinchScale: CGFloat = 1
     @State private var pinchFocusY: CGFloat = 0
 
@@ -171,16 +172,17 @@ struct TimelineCanvasView: View {
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(OneDayColors.background)
-        .onGeometryChange(for: CGSize.self) { $0.size } { size in
+        .onGeometryChange(for: CGSize.self, of: { $0.size }, action: { size in
             controller.onSizeChanged(size, initialMinute: initialMinute, nowMillis: nowMillis)
             if minZoomFit { controller.zoomToStop(0, focusY: Float(size.height) / 2) }
-        }
+        })
         .gesture(
             DragGesture(minimumDistance: 0)
                 .onChanged { value in
                     if dragStart == nil {
                         dragStart = value.startLocation
                         dragScrollY = controller.scrollY
+                        dragStartTime = Date()
                     }
                     let dy = Float(value.location.y - (dragStart?.y ?? value.startLocation.y))
                     controller.scrollY = dragScrollY - dy
@@ -188,7 +190,7 @@ struct TimelineCanvasView: View {
                 }
                 .onEnded { value in
                     let dist = value.location.y - (dragStart?.y ?? value.startLocation.y)
-                    let duration = max(0.05, value.time.timeIntervalSince(value.startTime))
+                    let duration = max(0.05, Date().timeIntervalSince(dragStartTime ?? Date()))
                     let velocity = Float(dist / duration)
                     let minScroll = -controller.verticalInsetPx - 40
                     let maxScroll = Float(DAY_MINUTES) * controller.pxPerMinute
@@ -278,7 +280,7 @@ private struct TimelineDrawView: View {
                         text: String(format: "%02d:%02d", (minute / 60) % 24, minute % 60),
                         font: .system(size: 10, weight: .medium), color: OneDayColors.axisText,
                         anchor: .trailing) {
-                        context.draw(text)
+                        context.draw(text, at: CGPoint(x: CGFloat(railX - 14), y: CGFloat(y)), anchor: .trailing)
                     }
                     // Full-width faint guide on the hour
                     if minute % 60 == 0 {
@@ -303,7 +305,7 @@ private struct TimelineDrawView: View {
                                         at: CGPoint(x: CGFloat(railX - 14), y: CGFloat(sy)),
                                         text: "\(sec)s", font: .system(size: 10, weight: .medium),
                                         color: OneDayColors.axisText, anchor: .trailing) {
-                                        context.draw(secText)
+                                        context.draw(secText, at: CGPoint(x: CGFloat(railX - 14), y: CGFloat(sy)), anchor: .trailing)
                                     }
                                 }
                             }
@@ -380,26 +382,26 @@ private struct TimelineDrawView: View {
                     if let t = context.resolveText(at: CGPoint(x: x, y: y), text: title,
                                                    font: .system(size: 12, weight: .bold),
                                                    color: ink, anchor: .topLeading) {
-                        context.draw(t)
+                        context.draw(t, at: CGPoint(x: x, y: y), anchor: .topLeading)
                     }
                     if height >= 44 && !note.isEmpty {
                         if let t = context.resolveText(at: CGPoint(x: x, y: y + 17), text: note,
                                                        font: .system(size: 11, weight: .regular),
                                                        color: ink.opacity(0.85), anchor: .topLeading) {
-                            context.draw(t)
+                            context.draw(t, at: CGPoint(x: x, y: y + 17), anchor: .topLeading)
                         }
                     }
                     if let t = context.resolveText(
                         at: CGPoint(x: CGFloat(w - 18), y: y), text: duration,
                         font: .system(size: 10.5, weight: .semibold), color: ink.opacity(0.8),
                         anchor: .topTrailing) {
-                        context.draw(t)
+                        context.draw(t, at: CGPoint(x: CGFloat(w - 18), y: y), anchor: .topTrailing)
                     }
                 } else if isVirtual && height >= 28 && searchTokens.isEmpty {
                     if let t = context.resolveText(at: CGPoint(x: CGFloat(left + 10), y: CGFloat(y1 + 6)),
                                                    text: "（空）", font: .system(size: 11, weight: .medium),
                                                    color: OneDayColors.undefinedText, anchor: .topLeading) {
-                        context.draw(t)
+                        context.draw(t, at: CGPoint(x: CGFloat(left + 10), y: CGFloat(y1 + 6)), anchor: .topLeading)
                     }
                 }
             }
@@ -420,7 +422,7 @@ private struct TimelineDrawView: View {
                 if let t = context.resolveText(at: CGPoint(x: pillRect.midX, y: pillRect.midY),
                                                text: pill, font: .system(size: 10, weight: .bold),
                                                color: .white, anchor: .center) {
-                    context.draw(t)
+                    context.draw(t, at: CGPoint(x: pillRect.midX, y: pillRect.midY), anchor: .center)
                 }
             }
         }

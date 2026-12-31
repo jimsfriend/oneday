@@ -212,7 +212,7 @@ private struct StatsChart: View {
         let exp = pow(10.0, floor(log10(raw)))
         let norm = raw / exp
         let nice = norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10
-        return max(MINUTE_MS, Int64(nice * exp))
+        return max(MINUTE_MS, Int64(Double(nice) * exp))
     }
 
     private func formatTick(_ ms: Int64) -> String {

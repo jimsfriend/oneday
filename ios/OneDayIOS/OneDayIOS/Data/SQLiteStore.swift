@@ -87,18 +87,18 @@ private final class SQLiteDB {
         bind(s, bindings)
         let count = Int(sqlite3_column_count(s))
         var names: [String] = []
-        for i in 0..<count { names.append(String(cString: sqlite3_column_name(s, i)!)) }
+        for i in 0..<count { names.append(String(cString: sqlite3_column_name(s, Int32(i))!)) }
         var rows: [SQLiteRow] = []
         while sqlite3_step(s) == SQLITE_ROW {
             var cols: [String: SQLiteValue] = [:]
             for i in 0..<count {
-                let type = sqlite3_column_type(s, i)
+                let type = sqlite3_column_type(s, Int32(i))
                 switch type {
                 case SQLITE_INTEGER:
-                    cols[names[i]] = .int(sqlite3_column_int64(s, i))
+                    cols[names[i]] = .int(sqlite3_column_int64(s, Int32(i)))
                 case SQLITE_TEXT:
-                    let ptr = sqlite3_column_text(s, i)
-                    let len = Int(sqlite3_column_bytes(s, i))
+                    let ptr = sqlite3_column_text(s, Int32(i))
+                    let len = Int(sqlite3_column_bytes(s, Int32(i)))
                     let text = ptr.map { String(decoding: UnsafeBufferPointer(start: $0, count: len), as: UTF8.self) } ?? ""
                     cols[names[i]] = .text(text)
                 default:

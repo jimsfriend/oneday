@@ -55,7 +55,7 @@ struct SearchScreen: View {
 
 private struct SearchHeader: View {
     @Binding var query: String
-    @FocusState var focused: Bool
+    @Binding var focused: Bool
     let count: Int
     @Binding var index: Int
     let onBack: () -> Void

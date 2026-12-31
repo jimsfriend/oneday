@@ -72,9 +72,9 @@ struct AboutScreen: View {
                     .padding(.top, 26)
 
                     AboutBlock(title: "关于应用",
-                               body: "OneDay 用一条连续的时间轴记录你的每一天，支持分类标记、日历回顾、区间统计与表格导出。")
+                               text: "OneDay 用一条连续的时间轴记录你的每一天，支持分类标记、日历回顾、区间统计与表格导出。")
                     AboutBlock(title: "数据与隐私",
-                               body: "所有记录只保存在本机，不会上传到服务器，也无需联网。")
+                               text: "所有记录只保存在本机，不会上传到服务器，也无需联网。")
                 }
                 .padding(20)
             }
@@ -85,11 +85,11 @@ struct AboutScreen: View {
 
 private struct AboutBlock: View {
     let title: String
-    let body: String
+    let text: String
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).font(.system(size: 14, weight: .bold)).foregroundStyle(OneDayColors.ink)
-            Text(body).font(.system(size: 13.5)).foregroundStyle(OneDayColors.inkSoft)
+            Text(text).font(.system(size: 13.5)).foregroundStyle(OneDayColors.inkSoft)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

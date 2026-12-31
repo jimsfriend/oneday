@@ -33,10 +33,10 @@ struct ODDate: Equatable, Hashable, Comparable {
     /// Calendar-safe day shift (handles leap years and DST).
     func addingDays(_ n: Int) -> ODDate {
         var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(secondsFromGMT: 0)
+        cal.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
         let noon = cal.date(from: DateComponents(year: year, month: month, day: day, hour: 12)) ?? Date()
         let shifted = cal.date(byAdding: .day, value: n, to: noon) ?? noon
-        return ODDate(date: shifted, zone: TimeZone(secondsFromGMT: 0))
+        return ODDate(date: shifted, zone: TimeZone(secondsFromGMT: 0) ?? .current)
     }
 
     /// Epoch millis of local 00:00 for this date in [zone].
@@ -52,15 +52,15 @@ struct ODDate: Equatable, Hashable, Comparable {
 
     func addingMonths(_ n: Int) -> ODDate {
         var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(secondsFromGMT: 0)
+        cal.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
         let noon = cal.date(from: DateComponents(year: year, month: month, day: 1, hour: 12)) ?? Date()
         let shifted = cal.date(byAdding: .month, value: n, to: noon) ?? noon
-        return ODDate(date: shifted, zone: TimeZone(secondsFromGMT: 0))
+        return ODDate(date: shifted, zone: TimeZone(secondsFromGMT: 0) ?? .current)
     }
 
     var daysInMonth: Int {
         var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(secondsFromGMT: 0)
+        cal.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
         let d = cal.date(from: DateComponents(year: year, month: month, day: 1)) ?? Date()
         return cal.range(of: .day, in: .month, for: d)?.count ?? 30
     }
@@ -68,7 +68,7 @@ struct ODDate: Equatable, Hashable, Comparable {
     /// Monday = 1 ... Sunday = 7 (ISO 8601).
     var isoWeekday: Int {
         var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(secondsFromGMT: 0)
+        cal.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
         let d = cal.date(from: DateComponents(year: year, month: month, day: day, hour: 12)) ?? Date()
         let w = cal.component(.weekday, from: d)
         return w == 1 ? 7 : w - 1
