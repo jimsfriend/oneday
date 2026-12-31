@@ -61,7 +61,9 @@ workflows:
           cd ios/OneDayIOS
           xcodegen generate --spec project.yml
       - name: Set up code signing settings
-        script: xcode-project use-profiles
+        # Internal TestFlight builds skip Apple's beta review (<=10 internal testers).
+        script: |
+          xcode-project use-profiles --custom-export-options='{"testFlightInternalTestingOnly": true}'
       - name: Unique build number
         script: |
           NEW_BUILD=$(date -u +%y%m%d%H%M)
@@ -89,11 +91,8 @@ workflows:
       - ios/OneDayIOS/build/export/*.ipa
       - ios/OneDayIOS/build/OneDay.xcarchive/**/*
     publishing:
-      # 复用 Dave Music 已在 Codemagic UI 连接的 App Store Connect API Key
-      # submit_to_testflight: false 表示只上传构建，不自动送外测审核
-      app_store_connect:
-        auth: integration
-        submit_to_testflight: false
+      # 与 Dave Music 已跑通方式一致：上传 TestFlight 在 Codemagic UI / Transporter 完成，
+      # YAML 只负责产出签名 IPA（见上方 artifacts）
       email:
         recipients:
           - jimsfriend@163.com
