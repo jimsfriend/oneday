@@ -123,8 +123,8 @@ func buildMockWeek(nowMillis: Int64, zone: TimeZone, weeks: Int = 2) -> [TimeSeg
             if isToday && plannedEnd >= nowMillis {
                 if nowMillis - startMs >= MIN_SEGMENT_DURATION_MS {
                     result.append(mockSegment(prefix, blockIndex + 1, startMs, nil, block, nowMillis))
-                    break
                 }
+                break
             }
             result.append(mockSegment(prefix, blockIndex + 1, startMs, plannedEnd, block, nowMillis))
         }

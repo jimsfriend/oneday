@@ -470,17 +470,25 @@ final class SQLiteStore: TimelineStore {
                 self.putSetting(self.KEY_FAMILY_COLORS_V1, "1")
             }
             // Installs created before the schema fix had no event_types table, so their
-            // auto-generated mock segments carry no category. Rebuild only those blank mock
-            // rows; anything the user actually edited or created stays untouched.
+            // auto-generated mock segments carry no category (their notes are non-empty,
+            // so filtering on note = '' never matched and left every chip pale purple).
+            // Rebuild only category-less mock rows; anything the user actually edited or
+            // created stays untouched, and rebuilds never overlap kept segments.
             let brokenMock = self.db.query(
-                "SELECT id FROM segments WHERE id LIKE 'mock-%' AND eventId IS NULL AND categoryName = '' AND note = ''"
+                "SELECT id FROM segments WHERE id LIKE 'mock-%' AND eventId IS NULL AND categoryName = ''"
             )
             if !brokenMock.isEmpty {
                 let editedMockIds = Set(self.db.query(
-                    "SELECT id FROM segments WHERE id LIKE 'mock-%' AND (eventId IS NOT NULL OR categoryName != '' OR note != '')"
+                    "SELECT id FROM segments WHERE id LIKE 'mock-%' AND (eventId IS NOT NULL OR categoryName != '')"
                 ).compactMap { $0.optionalString("id") })
-                _ = self.db.exec("DELETE FROM segments WHERE id LIKE 'mock-%' AND eventId IS NULL AND categoryName = '' AND note = ''")
+                _ = self.db.exec("DELETE FROM segments WHERE id LIKE 'mock-%' AND eventId IS NULL AND categoryName = ''")
+                let kept = self.allSegments()
                 for segment in buildMockWeek(nowMillis: nowMillis, zone: zone) where !editedMockIds.contains(segment.id) {
+                    let overlaps = kept.contains { other in
+                        segment.startMillis < other.endOr(nowMillis) &&
+                        segment.endOr(nowMillis) > other.startMillis
+                    }
+                    if overlaps { continue }
                     _ = self.upsertSegment(self.withCategory(
                         self.makeSegment(id: segment.id, start: segment.startMillis, end: segment.endMillis,
                                          eventId: segment.eventId, note: segment.note, now: nowMillis),

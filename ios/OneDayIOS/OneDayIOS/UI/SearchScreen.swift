@@ -3,10 +3,19 @@ import SwiftUI
 /// Standalone SearchRoute: frozen timeline with hit highlighting, i/n navigation, no dock.
 struct SearchScreen: View {
     @ObservedObject var state: AppState
-    @StateObject private var controller = TimelineController()
+    @StateObject private var controller: TimelineController
     @State private var query = ""
     @State private var hitIndex = 0
     @FocusState private var focused: Bool
+
+    init(state: AppState) {
+        self.state = state
+        let c = TimelineController()
+        let dayStart = dayStartMillis(ODDate.today(in: state.zone), state.zone)
+        c.anchorMillis = dayStart
+        c.frozenNow = dayStart
+        _controller = StateObject(wrappedValue: c)
+    }
 
     private var hits: [SearchHit] {
         searchTimeline(state.timeline.segments, state.timeline.events,
@@ -45,11 +54,6 @@ struct SearchScreen: View {
             )
         }
         .background(OneDayColors.background)
-        .onAppear {
-            let today = ODDate.today(in: state.zone)
-            controller.anchorMillis = dayStartMillis(today, state.zone)
-            controller.frozenNow = dayStartMillis(today, state.zone)
-        }
     }
 }
 

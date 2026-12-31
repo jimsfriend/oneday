@@ -151,9 +151,12 @@ final class TimelineController: ObservableObject {
         updateNowVisibility()
     }
 
+    /// Finest natural step whose pixel spacing is at least [minGap], or 0 if none fits.
+    /// Mirrors Android TimelineController.finestStep (returns 0 to disable second ticks).
     private func finestStep(_ pxPerUnit: Float, _ candidates: [Int], minGap: Float) -> Int {
+        guard pxPerUnit > 0 else { return 0 }
         for step in candidates where Float(step) * pxPerUnit >= minGap { return step }
-        return candidates.last ?? 1
+        return 0
     }
 
     func tickSteps() -> (Int, Int, Int, Int) {
@@ -163,7 +166,9 @@ final class TimelineController: ObservableObject {
         let pps = ppm / 60
         let secondStep = finestStep(pps, secondSteps, minGap: minTickGapPx)
         let secondLabelStep = finestStep(pps, secondSteps, minGap: minLabelGapPx)
-        return (minuteStep, labelStep, secondStep, secondLabelStep)
+        return (minuteStep > 0 ? minuteStep : minuteSteps.last!,
+                labelStep > 0 ? labelStep : minuteSteps.last!,
+                secondStep, secondLabelStep)
     }
 }
 
@@ -391,7 +396,13 @@ private struct TimelineDrawView: View {
     let isEditing: Bool
 
     var body: some View {
+        // Read controller state during body evaluation so SwiftUI invalidates the Canvas
+        // on every pan / zoom / now tick, not only on geometry changes.
+        let timelineState = (controller.scrollY, controller.pxPerMinute,
+                             controller.currentNowMinute, controller.anchorMillis,
+                             controller.frozenNow, controller.viewportSize)
         Canvas { context, size in
+            _ = timelineState
             let w = Float(size.width), h = Float(size.height)
             let inset = controller.verticalInsetPx
             let railX = controller.railLineX
@@ -404,55 +415,77 @@ private struct TimelineDrawView: View {
             context.fill(Path(CGRect(x: 0, y: 0, width: Double(railX), height: Double(h))),
                          with: .color(OneDayColors.background))
 
-            // Ticks & labels (spacing-driven)
+            // Ticks & labels (spacing-driven). Start on a multiple of tickStep exactly like
+            // Android TimelineCanvas.kt (floorDiv(minMinute, tickStep) * tickStep). Starting
+            // at an arbitrary visible minute made every `% mStep` / `% mLabel` test fail,
+            // so ticks and time labels flickered in and out while scrolling.
             let (mStep, mLabel, sStep, sLabel) = controller.tickSteps()
-            let startMinute = floor(Double(from - controller.anchorMillis) / 60_000)
-            let endMinute = ceil(Double(to - controller.anchorMillis) / 60_000)
-            var minute = Int(startMinute)
+            let minMinute = floorDiv(from - controller.anchorMillis, MINUTE_MS)
+            let maxMinute = floorDiv(to - controller.anchorMillis, MINUTE_MS) + 1
+            var tick = floorDiv(minMinute, Int64(mStep)) * Int64(mStep)
+            let today = dateComponents(nowMillis, zone)
             var guardCount = 0
-            while minute <= Int(endMinute) && guardCount < 4000 {
+            while tick <= maxMinute && guardCount < 4000 {
                 guardCount += 1
-                let y = controller.yForMinute(Float(minute))
+                let y = controller.yForMinute(Float(tick))
                 if y >= inset - 4 && y <= h - inset + 4 {
-                    let isLabel = (minute % mLabel == 0)
-                    let isTick = (minute % mStep == 0)
-                    let tickW: Float = isLabel ? 11 : 6
-                    let lineColor = isLabel ? OneDayColors.axisLine : OneDayColors.hairline
+                    let minuteOfDay = ((tick % Int64(DAY_MINUTES)) + Int64(DAY_MINUTES)) % Int64(DAY_MINUTES)
+                    let isMidnight = minuteOfDay == 0
+                    let wholeHour = tick % 60 == 0
+                    let labeled = tick % Int64(mLabel) == 0
+                    let emphasized = mLabel >= 60 ? labeled : wholeHour
+                    let tickW: Float = emphasized ? 10 : 6.5
+                    let lineW: Float = emphasized ? 1.8 : 1.4
+                    let lineColor = isMidnight ? OneDayColors.primary :
+                        (emphasized ? OneDayColors.axisTick : OneDayColors.axisTick.opacity(0.85))
                     context.stroke(Path { p in
                         p.move(to: CGPoint(x: CGFloat(railX - tickW), y: CGFloat(y)))
                         p.addLine(to: CGPoint(x: CGFloat(railX), y: CGFloat(y)))
-                    }, with: .color(lineColor), lineWidth: 1)
-                    if isLabel, let text = context.resolveText(
-                        at: CGPoint(x: CGFloat(railX - 14), y: CGFloat(y)),
-                        text: String(format: "%02d:%02d", ((minute / 60) % 24 + 24) % 24, ((minute % 60) + 60) % 60),
-                        font: .system(size: 10, weight: .medium), color: OneDayColors.axisText,
-                        anchor: .trailing) {
-                        context.draw(text, at: CGPoint(x: CGFloat(railX - 14), y: CGFloat(y)), anchor: .trailing)
+                    }, with: .color(lineColor), lineWidth: lineW)
+                    if labeled {
+                        let label: String
+                        let ink: Color
+                        if isMidnight {
+                            let tickDate = dateComponents(controller.anchorMillis + tick * MINUTE_MS, zone)
+                            label = axisDateLabel(tickDate, today: today).text
+                            ink = OneDayColors.primary
+                        } else {
+                            label = String(format: "%02d:%02d", Int(minuteOfDay / 60), Int(minuteOfDay % 60))
+                            ink = OneDayColors.axisText
+                        }
+                        if let text = context.resolveText(
+                            at: CGPoint(x: CGFloat(railX - 12), y: CGFloat(y)),
+                            text: label, font: .system(size: 10, weight: .medium),
+                            color: ink, anchor: .trailing) {
+                            context.draw(text, at: CGPoint(x: CGFloat(railX - 12), y: CGFloat(y)), anchor: .trailing)
+                        }
                     }
                     // Full-width faint guide on the hour
-                    if minute % 60 == 0 {
+                    if wholeHour {
                         context.stroke(Path { p in
                             p.move(to: CGPoint(x: CGFloat(railX), y: CGFloat(y)))
                             p.addLine(to: CGPoint(x: CGFloat(w), y: CGFloat(y)))
                         }, with: .color(OneDayColors.hairline), lineWidth: 0.6)
                     }
-                    // Seconds subdivisions when zoomed far in
-                    if ppm > 60 && sStep < 60 {
-                        let base = controller.anchorMillis + Int64(minute) * MINUTE_MS
+                    // Seconds subdivisions when zoomed far in (disabled when sStep == 0)
+                    if sStep > 0 && sStep < 60 {
+                        let base = controller.anchorMillis + tick * MINUTE_MS
                         var sec = 0
                         while sec < 60 {
                             let sy = controller.yForMillis(base + Int64(sec) * 1000)
-                            if sy >= inset && sy <= h - inset && sec % sStep == 0 {
+                            if sy >= inset && sy <= h - inset && sec % 60 != 0 {
+                                let secLabeled = sec % sLabel == 0
                                 context.stroke(Path { p in
-                                    p.move(to: CGPoint(x: CGFloat(railX - 4), y: CGFloat(sy)))
+                                    p.move(to: CGPoint(x: CGFloat(railX - (secLabeled ? 5 : 3)), y: CGFloat(sy)))
                                     p.addLine(to: CGPoint(x: CGFloat(railX), y: CGFloat(sy)))
-                                }, with: .color(OneDayColors.axisTick), lineWidth: 0.8)
-                                if sec % sLabel == 0 && sec > 0 {
+                                }, with: .color(OneDayColors.axisTick.opacity(secLabeled ? 0.8 : 0.45)),
+                                   lineWidth: 0.8)
+                                if secLabeled && sec > 0 {
                                     if let secText = context.resolveText(
-                                        at: CGPoint(x: CGFloat(railX - 14), y: CGFloat(sy)),
+                                        at: CGPoint(x: CGFloat(railX - 12), y: CGFloat(sy)),
                                         text: "\(sec)s", font: .system(size: 10, weight: .medium),
-                                        color: OneDayColors.axisText, anchor: .trailing) {
-                                        context.draw(secText, at: CGPoint(x: CGFloat(railX - 14), y: CGFloat(sy)), anchor: .trailing)
+                                        color: OneDayColors.axisTick, anchor: .trailing) {
+                                        context.draw(secText, at: CGPoint(x: CGFloat(railX - 12), y: CGFloat(sy)), anchor: .trailing)
                                     }
                                 }
                             }
@@ -460,7 +493,7 @@ private struct TimelineDrawView: View {
                         }
                     }
                 }
-                minute += mStep > 0 ? mStep : 1
+                tick += Int64(mStep)
             }
 
             // Vertical rail line
@@ -590,7 +623,7 @@ private struct TimelineDrawView: View {
             if controller.frozenNow == nil && liveY >= -20 && liveY <= h + 20 {
                 let pillLeft: Float = 6
                 let pillH: Float = 18
-                let pillW: Float = 62
+                let pillW: Float = 44
                 let pillRight = pillLeft + pillW
                 if pillRight < railX {
                     context.stroke(Path { p in

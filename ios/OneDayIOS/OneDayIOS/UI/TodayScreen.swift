@@ -3,14 +3,20 @@ import SwiftUI
 struct TodayScreen: View {
     @ObservedObject var state: AppState
     let initialDate: ODDate?
-    @StateObject private var controller = TimelineController()
+    @StateObject private var controller: TimelineController
     @State private var viewingDate: ODDate
     @State private var showShare = false
 
     init(state: AppState, initialDate: ODDate?) {
         self.state = state
         self.initialDate = initialDate
-        _viewingDate = State(initialValue: initialDate ?? ODDate.today(in: state.zone))
+        let date = initialDate ?? ODDate.today(in: state.zone)
+        _viewingDate = State(initialValue: date)
+        let c = TimelineController()
+        // Set the anchor before onGeometryChange so initial scrollY / NOW framing is
+        // never computed against anchorMillis = 0 (1970) when geometry fires first.
+        c.anchorMillis = dayStartMillis(date, state.zone)
+        _controller = StateObject(wrappedValue: c)
     }
 
     private var liveSegment: TimeSegment? {
@@ -44,7 +50,7 @@ struct TodayScreen: View {
                 TimelineCanvasView(
                     state: state, controller: controller, zone: state.zone,
                     segments: state.timeline.segments, events: state.timeline.events,
-                    initialMinute: 0,
+                    initialMinute: Float((state.nowMillis - controller.anchorMillis) / 60_000),
                     onTap: { clip in
                         if state.timeEditMode != nil {
                             if clip.segment.isBlankSlot || isVirtualGap(clip.segment.id) {
@@ -110,7 +116,6 @@ struct TodayScreen: View {
             ShareSheet(items: ["OneDay · \(formatDateHeader(viewingDate))"])
         }
         .onAppear {
-            controller.anchorMillis = dayStartMillis(viewingDate, state.zone)
             controller.goToNow(state.nowMillis)
         }
     }
