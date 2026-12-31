@@ -63,12 +63,7 @@ private struct SearchHeader: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Button(action: onBack) {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(OneDayColors.ink)
-                    .frame(width: 34, height: 34)
-            }
+            BackIconButton(action: onBack)
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 14, weight: .semibold))

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Port of TimelineController.kt: spacing-driven ticks, 12 zoom stops, focal-point pinch zoom.
 @MainActor
@@ -19,14 +20,15 @@ final class TimelineController: ObservableObject {
     var anchorMillis: Int64 = 0
     var baseFitPxPerMinute: Float = 0
     var frozenNow: Int64? = nil
+    var currentNowMillis: Int64 = 0
+    var currentNowMinute: Float = 0
     private var initialized = false
-    private var lastScaleForStops: [Float] = []
 
     var verticalInsetPx: Float { 14 }
     var railWidthPx: Float { 92 }
     var railLineX: Float { railWidthPx - 4 }
     var chipLeftPx: Float { railWidthPx + 16 }
-    var usableHeightPx: Float { Float(viewportSize.height) - 2 * verticalInsetPx }
+    var usableHeightPx: Float { max(1, Float(viewportSize.height) - 2 * verticalInsetPx) }
 
     var stops: [Float] {
         let fit = max(0.4, baseFitPxPerMinute)
@@ -54,48 +56,81 @@ final class TimelineController: ObservableObject {
     func onSizeChanged(_ size: CGSize, initialMinute: Float, nowMillis: Int64) {
         viewportSize = size
         guard size.height > 0 else { return }
-        let fit = Float(size.height - 28) / 1440.0
+        let fit = usableHeightPx / 1440.0
         if baseFitPxPerMinute == 0 { baseFitPxPerMinute = fit }
         if !initialized {
             initialized = true
             pxPerMinute = fit
-            // Position initialMinute at 68% of the viewport (Android default).
-            scrollY = initialMinute * fit - (Float(size.height) * 0.68 - verticalInsetPx)
+            // Preserve the initial "now" framing at 68% of the viewport (Android default).
+            scrollY = initialMinute * fit - usableHeightPx * 0.68
+            isFollowing = false
+        } else {
+            pxPerMinute = pxPerMinute.clamped(to: stops.first!...stops.last!)
         }
         syncNow(nowMillis)
     }
 
     func syncNow(_ nowMillis: Int64) {
-        let minute = Float(nowMillis - anchorMillis) / 60_000
-        redMinutes = Int(minute.rounded())
-        let y = yForMinute(minute)
-        nowVisible = y >= verticalInsetPx && y <= Float(viewportSize.height) - verticalInsetPx
+        currentNowMillis = nowMillis
+        currentNowMinute = Float(nowMillis - anchorMillis) / 60_000
+        redMinutes = Int(currentNowMinute.rounded())
+        updateNowVisibility()
+    }
+
+    private func updateNowVisibility() {
+        let y = yForMinute(currentNowMinute)
+        nowVisible = y >= verticalInsetPx + 2 && y <= Float(viewportSize.height) - verticalInsetPx - 2
     }
 
     func goToNow(_ nowMillis: Int64) {
-        isFollowing = true
-        let minute = Float(nowMillis - anchorMillis) / 60_000
-        let target = Float(viewportSize.height) * 0.68
-        scrollY = minute * pxPerMinute - (target - verticalInsetPx)
         syncNow(nowMillis)
+        isFollowing = true
+        let target = Float(viewportSize.height) * 0.68
+        let dest = currentNowMinute * pxPerMinute - (target - verticalInsetPx)
+        withAnimation(.easeOut(duration: 0.28)) { scrollY = dest }
     }
 
     func autoFollow(_ nowMillis: Int64) {
         syncNow(nowMillis)
         guard isFollowing, pxPerMinute > stops.first! + 0.01 else { return }
-        let minute = Float(nowMillis - anchorMillis) / 60_000
         let limit = Float(viewportSize.height) - verticalInsetPx - 10
-        let y = yForMinute(minute)
-        if y > limit { scrollY += y - limit }
+        let y = yForMinute(currentNowMinute)
+        if y > limit { scrollY += y - limit; updateNowVisibility() }
     }
 
+    /// Unbounded pan, matching Android TimelineController.panByPixels.
     func panByPixels(_ dy: Float) {
+        guard initialized, pxPerMinute > 0 else { return }
         isFollowing = false
-        scrollY = max(-verticalInsetPx - 40,
-                      min(scrollY - dy, Float(DAY_MINUTES) * pxPerMinute + verticalInsetPx - Float(viewportSize.height) + 40))
+        scrollY -= dy
+        updateNowVisibility()
+    }
+
+    /// Focal-point invariant: the instant under [centroid] stays under the fingers while
+    /// both pinching and panning. Matches Android TimelineController.onPinch.
+    func onPinch(centroid: CGPoint, panY: CGFloat, zoom: CGFloat) {
+        guard initialized, pxPerMinute > 0, zoom > 0 else { return }
+        isFollowing = false
+        let oldScale = pxPerMinute
+        let contentY = scrollY + (Float(centroid.y) - verticalInsetPx)
+        let anchorTime = contentY / oldScale
+        let newScale = (oldScale * Float(zoom)).clamped(to: stops.first!...stops.last!)
+        pxPerMinute = newScale
+        scrollY = anchorTime * newScale - (Float(centroid.y) - verticalInsetPx) - Float(panY)
+        updateNowVisibility()
+    }
+
+    /// Natural decay fling matching Android exponentialDecay(frictionMultiplier = 1.1).
+    func fling(velocityY: Float) {
+        guard initialized, abs(velocityY) > 40 else { return }
+        isFollowing = false
+        let target = scrollY - velocityY * 0.18
+        withAnimation(.easeOut(duration: 0.34)) { scrollY = target }
+        updateNowVisibility()
     }
 
     func zoom(factor: Float, focusY: Float) {
+        guard initialized else { return }
         let minScale = frozenNow == nil ? stops.first! : baseFitPxPerMinute
         let maxScale = stops.last!
         let contentMinute = minuteForY(focusY)
@@ -103,6 +138,7 @@ final class TimelineController: ObservableObject {
         pxPerMinute = next
         scrollY = contentMinute * next - (focusY - verticalInsetPx)
         isFollowing = false
+        updateNowVisibility()
     }
 
     func zoomToStop(_ index: Int, focusY: Float = 0) {
@@ -112,15 +148,7 @@ final class TimelineController: ObservableObject {
         let contentMinute = minuteForY(focusY)
         pxPerMinute = target
         scrollY = contentMinute * target - (focusY - verticalInsetPx)
-    }
-
-    func levelIndex() -> Int {
-        var best = 0, diff = Float.greatestFiniteMagnitude
-        for (i, s) in stops.enumerated() {
-            let d = abs(log(s / pxPerMinute))
-            if d < diff { diff = d; best = i }
-        }
-        return best
+        updateNowVisibility()
     }
 
     private func finestStep(_ pxPerUnit: Float, _ candidates: [Int], minGap: Float) -> Int {
@@ -156,13 +184,13 @@ struct TimelineCanvasView: View {
     var onTap: (DayClip) -> Void
     var onLongPress: (DayClip) -> Void
 
-    @State private var dragStart: CGPoint? = nil
-    @State private var dragScrollY: Float = 0
-    @State private var dragStartTime: Date? = nil
-    @State private var pinchScale: CGFloat = 1
-    @State private var pinchFocusY: CGFloat = 0
-
     private var nowMillis: Int64 { controller.frozenNow ?? state.nowMillis }
+
+    private func visibleClips() -> [DayClip] {
+        let range = controller.visibleRange(nowMillis: nowMillis)
+        return clipsForRangeWithGaps(segments, from: range.0, to: range.1,
+                                     nowMillis: nowMillis, anchorMillis: controller.anchorMillis)
+    }
 
     var body: some View {
         TimelineDrawView(
@@ -172,61 +200,171 @@ struct TimelineCanvasView: View {
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(OneDayColors.background)
+        .overlay(
+            TimelineGestureHost(
+                controller: controller,
+                clips: visibleClips,
+                onTap: onTap,
+                onLongPress: onLongPress
+            )
+        )
         .onGeometryChange(for: CGSize.self, of: { $0.size }, action: { size in
             controller.onSizeChanged(size, initialMinute: initialMinute, nowMillis: nowMillis)
             if minZoomFit { controller.zoomToStop(0, focusY: Float(size.height) / 2) }
         })
-        .gesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { value in
-                    if dragStart == nil {
-                        dragStart = value.startLocation
-                        dragScrollY = controller.scrollY
-                        dragStartTime = Date()
-                    }
-                    let dy = Float(value.location.y - (dragStart?.y ?? value.startLocation.y))
-                    controller.scrollY = dragScrollY - dy
-                    controller.isFollowing = false
-                }
-                .onEnded { value in
-                    let dist = value.location.y - (dragStart?.y ?? value.startLocation.y)
-                    let duration = max(0.05, Date().timeIntervalSince(dragStartTime ?? Date()))
-                    let velocity = Float(dist / duration)
-                    let minScroll = -controller.verticalInsetPx - 40
-                    let maxScroll = Float(DAY_MINUTES) * controller.pxPerMinute
-                        + controller.verticalInsetPx - controller.usableHeightPx + 40
-                    controller.scrollY = (dragScrollY - Float(dist)).clamped(to: minScroll...maxScroll)
-                    // Simple fling decay over 0.35s.
-                    let target = (controller.scrollY - velocity * 0.16).clamped(to: minScroll...maxScroll)
-                    withAnimation(.easeOut(duration: 0.32)) { controller.scrollY = target }
-                    dragStart = nil
-                    // Tap / long press hit test when movement is small.
-                    if abs(dist) < 8 {
-                        let clips = clipsForRangeWithGaps(segments, from: controller.visibleRange(nowMillis: nowMillis).0,
-                                                          to: controller.visibleRange(nowMillis: nowMillis).1,
-                                                          nowMillis: nowMillis, anchorMillis: controller.anchorMillis)
-                        if let hit = clips.first(where: {
-                            CGFloat(controller.yForMillis($0.visibleStart)) <= value.location.y &&
-                            CGFloat(controller.yForMillis($0.visibleEnd)) >= value.location.y &&
-                            value.location.x >= CGFloat(controller.chipLeftPx)
-                        }) {
-                            if duration > 0.45 { onLongPress(hit) }
-                            else { onTap(hit) }
-                        }
-                    }
-                }
-        )
-        .simultaneousGesture(
-            MagnificationGesture()
-                .onChanged { scale in
-                    let delta = Float(scale / pinchScale)
-                    controller.zoom(factor: delta, focusY: Float(pinchFocusY))
-                    pinchScale = scale
-                }
-                .onEnded { _ in pinchScale = 1 }
-        )
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
             controller.autoFollow(nowMillis)
+        }
+    }
+}
+
+/// UIKit gesture host: replaces SwiftUI DragGesture/@State whose updated values are not
+/// visible to consecutive onChanged frames (caused jitter / broken drag and pinch).
+private struct TimelineGestureHost: UIViewRepresentable {
+    @ObservedObject var controller: TimelineController
+    let clips: () -> [DayClip]
+    let onTap: (DayClip) -> Void
+    let onLongPress: (DayClip) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(controller: controller, clips: clips, onTap: onTap, onLongPress: onLongPress)
+    }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .clear
+        view.isUserInteractionEnabled = true
+        let c = context.coordinator
+
+        let pan = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.handlePan(_:)))
+        pan.minimumNumberOfTouches = 1
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = c
+        view.addGestureRecognizer(pan)
+        c.pan = pan
+
+        let pinch = UIPinchGestureRecognizer(target: c, action: #selector(Coordinator.handlePinch(_:)))
+        pinch.delegate = c
+        view.addGestureRecognizer(pinch)
+        c.pinch = pinch
+
+        let tap = UITapGestureRecognizer(target: c, action: #selector(Coordinator.handleTap(_:)))
+        tap.delegate = c
+        view.addGestureRecognizer(tap)
+        c.tap = tap
+
+        let long = UILongPressGestureRecognizer(target: c, action: #selector(Coordinator.handleLongPress(_:)))
+        long.minimumPressDuration = 0.45
+        long.allowableMovement = 8
+        long.delegate = c
+        view.addGestureRecognizer(long)
+        c.longPress = long
+
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        context.coordinator.controller = controller
+        context.coordinator.clips = clips
+        context.coordinator.onTap = onTap
+        context.coordinator.onLongPress = onLongPress
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var controller: TimelineController
+        var clips: () -> [DayClip]
+        var onTap: (DayClip) -> Void
+        var onLongPress: (DayClip) -> Void
+        weak var pan: UIPanGestureRecognizer?
+        weak var pinch: UIPinchGestureRecognizer?
+        weak var tap: UITapGestureRecognizer?
+        weak var longPress: UILongPressGestureRecognizer?
+        private var lastPanY: CGFloat = 0
+        private var lastPinchCentroid: CGPoint = .zero
+        private var lastPinchScale: CGFloat = 1
+        private var pinchActive = false
+        private var longPressed = false
+        private var panned = false
+
+        init(controller: TimelineController, clips: @escaping () -> [DayClip],
+             onTap: @escaping (DayClip) -> Void, onLongPress: @escaping (DayClip) -> Void) {
+            self.controller = controller
+            self.clips = clips
+            self.onTap = onTap
+            self.onLongPress = onLongPress
+        }
+
+        func gestureRecognizer(_ g: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            true
+        }
+
+        @objc func handlePan(_ g: UIPanGestureRecognizer) {
+            guard !pinchActive, let view = g.view else { return }
+            let y = g.translation(in: view).y
+            switch g.state {
+            case .began:
+                lastPanY = y
+                panned = false
+            case .changed:
+                let dy = y - lastPanY
+                lastPanY = y
+                if abs(dy) > 0.1 {
+                    panned = true
+                    controller.panByPixels(Float(dy))
+                }
+            case .ended, .cancelled:
+                let vy = Float(g.velocity(in: view).y)
+                if panned { controller.fling(velocityY: vy) }
+            default: break
+            }
+        }
+
+        @objc func handlePinch(_ g: UIPinchGestureRecognizer) {
+            guard let view = g.view else { return }
+            switch g.state {
+            case .began:
+                pinchActive = true
+                lastPinchCentroid = g.location(in: view)
+                lastPinchScale = max(0.001, g.scale)
+            case .changed:
+                let centroid = g.location(in: view)
+                let panY = centroid.y - lastPinchCentroid.y
+                let factor = g.scale / lastPinchScale
+                controller.onPinch(centroid: centroid, panY: panY, zoom: factor)
+                lastPinchCentroid = centroid
+                lastPinchScale = max(0.001, g.scale)
+            case .ended, .cancelled:
+                pinchActive = false
+            default: break
+            }
+        }
+
+        private func hitClip(at point: CGPoint) -> DayClip? {
+            clips().first { clip in
+                let y1 = CGFloat(controller.yForMillis(clip.visibleStart))
+                let y2 = CGFloat(controller.yForMillis(clip.visibleEnd))
+                return point.y >= y1 - 1 && point.y <= y2 + 1 &&
+                       point.x >= CGFloat(controller.chipLeftPx)
+            }
+        }
+
+        @objc func handleTap(_ g: UITapGestureRecognizer) {
+            guard g.state == .ended, !pinchActive, !longPressed, !panned, let view = g.view else { return }
+            if let hit = hitClip(at: g.location(in: view)) { onTap(hit) }
+        }
+
+        @objc func handleLongPress(_ g: UILongPressGestureRecognizer) {
+            guard !pinchActive, let view = g.view else { return }
+            switch g.state {
+            case .began:
+                longPressed = true
+                if let hit = hitClip(at: g.location(in: view)) { onLongPress(hit) }
+            case .ended, .cancelled:
+                longPressed = false
+            default: break
+            }
         }
     }
 }
@@ -277,7 +415,7 @@ private struct TimelineDrawView: View {
                     }, with: .color(lineColor), lineWidth: 1)
                     if isLabel, let text = context.resolveText(
                         at: CGPoint(x: CGFloat(railX - 14), y: CGFloat(y)),
-                        text: String(format: "%02d:%02d", (minute / 60) % 24, minute % 60),
+                        text: String(format: "%02d:%02d", ((minute / 60) % 24 + 24) % 24, ((minute % 60) + 60) % 60),
                         font: .system(size: 10, weight: .medium), color: OneDayColors.axisText,
                         anchor: .trailing) {
                         context.draw(text, at: CGPoint(x: CGFloat(railX - 14), y: CGFloat(y)), anchor: .trailing)
@@ -397,6 +535,12 @@ private struct TimelineDrawView: View {
                         anchor: .topTrailing) {
                         context.draw(t, at: CGPoint(x: CGFloat(w - 18), y: y), anchor: .topTrailing)
                     }
+                    // Android live chip pulses a green recording dot in the top-left corner.
+                    if seg.isLive && height >= 24 {
+                        context.fill(Path(ellipseIn: CGRect(x: CGFloat(left + 10), y: CGFloat(y1 + height - 11),
+                                                           width: 6, height: 6)),
+                                     with: .color(OneDayColors.liveDot))
+                    }
                 } else if isVirtual && height >= 28 && searchTokens.isEmpty {
                     if let t = context.resolveText(at: CGPoint(x: CGFloat(left + 10), y: CGFloat(y1 + 6)),
                                                    text: "（空）", font: .system(size: 11, weight: .medium),
@@ -406,23 +550,29 @@ private struct TimelineDrawView: View {
                 }
             }
 
-            // NOW red line + dot
-            let nowY = controller.yForMillis(nowMillis)
-            if nowY >= inset - 20 && nowY <= h - inset + 20 {
-                context.stroke(Path { p in
-                    p.move(to: CGPoint(x: 0, y: CGFloat(nowY)))
-                    p.addLine(to: CGPoint(x: CGFloat(w), y: CGFloat(nowY)))
-                }, with: .color(OneDayColors.red), lineWidth: 1.4)
-                context.fill(Path(ellipseIn: CGRect(x: CGFloat(railX - 4), y: CGFloat(nowY - 4),
-                                                   width: 8, height: 8)), with: .color(OneDayColors.red))
-                // NOW capsule at bottom-left of the timeline
-                let pill = "NOW \(formatHm(nowMillis, zone))"
-                let pillRect = CGRect(x: 8, y: CGFloat(h - 30), width: 78, height: 20)
-                context.fill(Path(roundedRect: pillRect, cornerRadius: 10), with: .color(OneDayColors.red))
-                if let t = context.resolveText(at: CGPoint(x: pillRect.midX, y: pillRect.midY),
-                                               text: pill, font: .system(size: 10, weight: .bold),
-                                               color: .white, anchor: .center) {
-                    context.draw(t, at: CGPoint(x: pillRect.midX, y: pillRect.midY), anchor: .center)
+            // NOW marker: Sun pill on the left rail at the live instant + leader line (Android exact).
+            let liveY = controller.yForMinute(controller.currentNowMinute)
+            if controller.frozenNow == nil && liveY >= -20 && liveY <= h + 20 {
+                let pillLeft: Float = 6
+                let pillH: Float = 18
+                let pillW: Float = 62
+                let pillRight = pillLeft + pillW
+                if pillRight < railX {
+                    context.stroke(Path { p in
+                        p.move(to: CGPoint(x: CGFloat(pillRight - 2), y: CGFloat(liveY)))
+                        p.addLine(to: CGPoint(x: CGFloat(railX), y: CGFloat(liveY)))
+                    }, with: .color(OneDayColors.sun.opacity(0.85)), lineWidth: 1.5)
+                }
+                let pillRect = CGRect(x: CGFloat(pillLeft), y: CGFloat(liveY - pillH / 2),
+                                      width: CGFloat(pillW), height: CGFloat(pillH))
+                context.fill(Path(roundedRect: pillRect, cornerRadius: CGFloat(pillH / 2)),
+                             with: .color(OneDayColors.sun))
+                context.fill(Path(ellipseIn: CGRect(x: CGFloat(pillLeft + 6), y: CGFloat(liveY - 2.5),
+                                                   width: 5, height: 5)), with: .color(OneDayColors.ink))
+                if let t = context.resolveText(at: CGPoint(x: CGFloat(pillLeft + 16), y: CGFloat(liveY)),
+                                               text: "NOW", font: .system(size: 10, weight: .heavy),
+                                               color: OneDayColors.ink, anchor: .leading) {
+                    context.draw(t, at: CGPoint(x: CGFloat(pillLeft + 16), y: CGFloat(liveY)), anchor: .leading)
                 }
             }
         }

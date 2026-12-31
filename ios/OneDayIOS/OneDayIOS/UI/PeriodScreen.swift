@@ -31,10 +31,7 @@ struct PeriodScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Button { state.pop() } label: {
-                    Image(systemName: "chevron.left").font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(OneDayColors.ink).frame(width: 36, height: 36)
-                }
+                BackIconButton { state.pop() }
                 Spacer()
                 Picker("", selection: $mode) {
                     Text("周").tag(0)
@@ -218,7 +215,7 @@ private struct PeriodDetailDialog: View {
             if !segment.note.isEmpty {
                 Text(segment.note).font(.system(size: 14)).foregroundStyle(OneDayColors.ink)
             }
-            AuxButton(title: "在首页查看 / 编辑", action: onEdit)
+            AuxButton(title: "在首页查看 / 编辑", tone: .primary, action: onEdit)
         }
         .padding(18)
         .background(OneDayColors.sheet)

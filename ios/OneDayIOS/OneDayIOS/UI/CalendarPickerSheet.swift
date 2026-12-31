@@ -82,7 +82,7 @@ struct CalendarPickerSheet: View {
                     }
                 }
                 Spacer()
-                AuxButton(title: "确定", action: {
+                AuxButton(title: "确定", tone: .primary, action: {
                     start = draftStart
                     end = draftEnd
                     onApply()

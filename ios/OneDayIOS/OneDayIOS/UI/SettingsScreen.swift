@@ -5,10 +5,7 @@ struct SettingsScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Button { state.pop() } label: {
-                    Image(systemName: "chevron.left").font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(OneDayColors.ink).frame(width: 36, height: 36)
-                }
+                BackIconButton { state.pop() }
                 Text("设置").font(.system(size: 19, weight: .heavy)).foregroundStyle(OneDayColors.ink)
                 Spacer()
             }
@@ -48,10 +45,7 @@ struct AboutScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Button { state.pop() } label: {
-                    Image(systemName: "chevron.left").font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(OneDayColors.ink).frame(width: 36, height: 36)
-                }
+                BackIconButton { state.pop() }
                 Text("关于 OneDay").font(.system(size: 19, weight: .heavy)).foregroundStyle(OneDayColors.ink)
                 Spacer()
             }

@@ -21,10 +21,7 @@ struct ExportScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Button { state.pop() } label: {
-                    Image(systemName: "chevron.left").font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(OneDayColors.ink).frame(width: 36, height: 36)
-                }
+                BackIconButton { state.pop() }
                 Text("导出表格").font(.system(size: 19, weight: .heavy)).foregroundStyle(OneDayColors.ink)
                 Spacer()
             }
@@ -79,6 +76,7 @@ struct ExportScreen: View {
 
             AuxButton(title: state.exporting ? "正在生成…" : "导出表格",
                       icon: "square.and.arrow.down",
+                      tone: .primary,
                       disabled: state.exporting) {
                 state.exporting = true
                 let url = XlsxExporter.write(report)

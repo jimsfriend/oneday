@@ -95,12 +95,13 @@ func eventIconName(_ key: String) -> String {
 // MARK: - AuxButton / AuxIconButton (Android OneDayButtons.kt: 48dp / 44dp)
 
 enum AuxButtonTone {
-    case primary, soft, danger, dangerSoft
+    case primary, soft, tinted, danger, dangerSoft
 
     var fill: Color {
         switch self {
         case .primary: return OneDayColors.primary
         case .soft: return OneDayColors.field
+        case .tinted: return OneDayColors.primaryContainer
         case .danger: return OneDayColors.danger
         case .dangerSoft: return OneDayColors.dangerContainer
         }
@@ -109,43 +110,63 @@ enum AuxButtonTone {
         switch self {
         case .primary, .danger: return .white
         case .soft: return OneDayColors.ink
+        case .tinted: return OneDayColors.primaryDark
         case .dangerSoft: return OneDayColors.danger
+        }
+    }
+    var disabledFill: Color {
+        switch self {
+        case .primary: return OneDayColors.primary.opacity(0.28)
+        case .danger: return OneDayColors.danger.opacity(0.28)
+        case .tinted, .dangerSoft: return OneDayColors.field
+        case .soft: return OneDayColors.field.opacity(0.55)
+        }
+    }
+    var disabledInk: Color {
+        switch self {
+        case .primary, .danger: return .white.opacity(0.85)
+        case .soft, .tinted, .dangerSoft: return OneDayColors.muted
         }
     }
 }
 
+/// Mirrors Android ui/components/OneDayButtons.kt: 48pt tall, 14pt corners, 14.5pt extra-bold,
+/// 18pt icon, 6pt gap, 0.97 press scale. `tone` defaults to `.soft` exactly like Android.
 struct AuxButton: View {
     let title: String
     var icon: String? = nil
-    var tone: AuxButtonTone = .primary
+    var tone: AuxButtonTone = .soft
     var disabled: Bool = false
+    var height: CGFloat = 48
     let action: () -> Void
     @State private var pressed = false
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 7) {
-                if let icon = icon { Image(systemName: icon).font(.system(size: 18, weight: .bold)) }
-                Text(title).font(.system(size: 14.5, weight: .heavy))
+            HStack(spacing: 6) {
+                if let icon = icon { Image(systemName: icon).font(.system(size: 18, weight: .semibold)) }
+                Text(title).font(.system(size: 14.5, weight: .heavy)).lineLimit(1)
             }
-            .frame(maxWidth: .infinity, minHeight: 48)
-            .background(tone.fill)
-            .foregroundStyle(tone.ink)
+            .frame(maxWidth: .infinity, minHeight: height)
+            .background(disabled ? tone.disabledFill : tone.fill)
+            .foregroundStyle(disabled ? tone.disabledInk : tone.ink)
             .clipShape(RoundedRectangle(cornerRadius: 14))
         }
+        .buttonStyle(.plain)
         .disabled(disabled)
-        .opacity(disabled ? 0.5 : 1)
-        .scaleEffect(pressed ? 0.97 : 1)
-        .animation(.easeOut(duration: 0.1), value: pressed)
+        .scaleEffect(pressed && !disabled ? 0.97 : 1)
+        .animation(.easeOut(duration: 0.09), value: pressed)
         .simultaneousGesture(DragGesture(minimumDistance: 0)
             .onChanged { _ in pressed = true }
             .onEnded { _ in pressed = false })
     }
 }
 
+/// Mirrors Android AuxIconButton: 44pt circle, 21pt glyph, 0.92 press scale.
 struct AuxIconButton: View {
     let icon: String
     var tone: AuxButtonTone = .soft
+    var disabled: Bool = false
     let action: () -> Void
     @State private var pressed = false
 
@@ -154,14 +175,45 @@ struct AuxIconButton: View {
             Image(systemName: icon)
                 .font(.system(size: 21, weight: .semibold))
                 .frame(width: 44, height: 44)
-                .background(tone.fill)
-                .foregroundStyle(tone.ink)
+                .background(disabled ? tone.disabledFill : tone.fill)
+                .foregroundStyle(disabled ? tone.disabledInk : tone.ink)
                 .clipShape(Circle())
         }
-        .scaleEffect(pressed ? 0.92 : 1)
-        .animation(.easeOut(duration: 0.1), value: pressed)
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .scaleEffect(pressed && !disabled ? 0.92 : 1)
+        .animation(.easeOut(duration: 0.09), value: pressed)
         .simultaneousGesture(DragGesture(minimumDistance: 0)
             .onChanged { _ in pressed = true }
             .onEnded { _ in pressed = false })
+    }
+}
+
+/// Label-only 44pt glyph used as the anchor of a SwiftUI `Menu`.
+struct AuxIconGlyph: View {
+    let icon: String
+    var tone: AuxButtonTone = .soft
+    var body: some View {
+        Image(systemName: icon)
+            .font(.system(size: 21, weight: .semibold))
+            .frame(width: 44, height: 44)
+            .background(tone.fill)
+            .foregroundStyle(tone.ink)
+            .clipShape(Circle())
+    }
+}
+
+/// Standard 44pt back / close icon button shared by all secondary screens.
+struct BackIconButton: View {
+    let action: () -> Void
+    var body: some View {
+        AuxIconButton(icon: "chevron.left", action: action)
+    }
+}
+
+struct CloseIconButton: View {
+    let action: () -> Void
+    var body: some View {
+        AuxIconButton(icon: "xmark", action: action)
     }
 }

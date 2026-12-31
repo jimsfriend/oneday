@@ -1,6 +1,7 @@
 import SwiftUI
+import UIKit
 
-// MARK: - Category 3x3 grid (chipGap 5pt, rowGap 7pt, chipHeight 44pt, 14pt font, 6pt dot)
+// MARK: - Category 3x3 grid (chipGap 5pt, rowGap 7pt, chipHeight 36pt, 14pt font, 6pt dot)
 
 struct CategoryGrid: View {
     let events: [EventType]
@@ -18,6 +19,7 @@ struct CategoryGrid: View {
                 HStack {
                     Spacer()
                     Button("编辑", action: onEdit)
+                        .buttonStyle(.plain)
                         .font(.system(size: 12.5, weight: .bold))
                         .foregroundStyle(OneDayColors.primary)
                 }
@@ -25,34 +27,35 @@ struct CategoryGrid: View {
             LazyVGrid(columns: columns, spacing: 7) {
                 ForEach(events) { event in
                     let isSelected = selectedId == event.id
+                    let ink: Color = isSelected ? .white : OneDayColors.ink
                     Button {
                         onSelect(isSelected ? nil : event)
                     } label: {
-                        HStack(spacing: 5) {
+                        HStack(spacing: 3) {
                             Circle()
-                                .fill(Color(argb: event.colorArgb))
+                                .fill(isSelected ? ink.opacity(0.55) : Color(argb: event.colorArgb))
                                 .frame(width: 6, height: 6)
                             Text(event.name)
-                                .font(.system(size: 14, weight: isSelected ? .bold : .medium))
-                                .foregroundStyle(isSelected ? bulkInk(event.colorArgb) : OneDayColors.ink)
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(ink)
                                 .lineLimit(1)
                         }
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(isSelected ? Color(argb: event.colorArgb) : OneDayColors.field)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .background(isSelected ? Color(argb: event.colorArgb) : Color(hex: 0xFFFAF7FE))
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 12)
-                                .stroke(isSelected ? Color(argb: event.colorArgb).opacity(0.8) : OneDayColors.border,
-                                        lineWidth: isSelected ? 1.5 : 0.6)
+                            RoundedRectangle(cornerRadius: 10)
+                                .stroke(isSelected ? Color.clear : Color(hex: 0xFFEEE6F8), lineWidth: isSelected ? 0 : 0.5)
                         )
                     }
+                    .buttonStyle(.plain)
                 }
             }
         }
     }
 }
 
-// MARK: - Clip form sheet (ClipFormSheet / AddClipSheet)
+// MARK: - Clip form sheet (ClipFormSheet / AddClipSheet) — exact Android layout
 
 struct ClipFormSheet: View {
     @ObservedObject var state: AppState
@@ -63,9 +66,6 @@ struct ClipFormSheet: View {
     @State private var note: String
     @State private var startMillis: Int64
     @State private var endMillis: Int64?
-    @State private var startText: String = ""
-    @State private var endText: String = ""
-    @State private var showError = false
 
     init(state: AppState, editor: ClipEditor) {
         self.state = state
@@ -92,12 +92,6 @@ struct ClipFormSheet: View {
                 if state.editor == nil { dismiss() }
             }
         )
-        .alert("无法保存", isPresented: $showError) {
-            Button("好", role: .cancel) {}
-        } message: {
-            Text(state.editorError ?? "")
-        }
-        .onChange(of: state.editorError) { _, err in showError = err != nil }
     }
 }
 
@@ -150,44 +144,78 @@ private struct ClipFormContent: View {
     let onClose: () -> Void
     let onSave: () -> Void
 
-    @State private var showTimePicker = false
     @State private var showCategoryManager = false
+    @State private var dragging = false
 
     private var duration: Int64 {
         (endMillis ?? state.nowMillis) - startMillis
     }
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            // Header: 48pt, only top-right close button (Android SheetCloseButton).
+            HStack {
+                Spacer()
+                CloseIconButton(action: onClose)
+            }
+            .frame(height: 48)
+            .padding(.horizontal, 16)
+
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    // 1 · "完成的事情" + "编辑" pill right next to the title
+                    HStack(spacing: 8) {
+                        Text("完成的事情")
+                            .font(.system(size: 12.5, weight: .heavy))
+                            .foregroundStyle(OneDayColors.ink)
+                        Button { showCategoryManager = true } label: {
+                            HStack(spacing: 3) {
+                                Image(systemName: "square.and.pencil")
+                                    .font(.system(size: 13, weight: .semibold))
+                                Text("编辑")
+                                    .font(.system(size: 11.5, weight: .bold))
+                            }
+                            .foregroundStyle(OneDayColors.primary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+
                     CategoryGrid(events: state.timeline.events.selectableEvents,
                                  selectedId: selectedId,
                                  onSelect: { selectedId = $0?.id },
-                                 onEdit: { showCategoryManager = true })
+                                 onEdit: nil)
 
+                    // 2 · "说明信息" (110pt field, 15pt medium ink)
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("完成的事情")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(OneDayColors.muted)
-                        TextField("选填，写点什么…", text: $note, axis: .vertical)
-                            .font(.system(size: 14))
-                            .padding(12)
-                            .frame(minHeight: 124, alignment: .top)
+                        Text("说明信息")
+                            .font(.system(size: 12.5, weight: .heavy))
+                            .foregroundStyle(OneDayColors.ink)
+                        TextField("写点什么…", text: $note, axis: .vertical)
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(OneDayColors.ink)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .frame(height: 110, alignment: .top)
                             .background(OneDayColors.field)
                             .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
 
+                    // 3 · Time range: dynamic "时长(x)" + 46pt RangeTrack + original start/end
                     VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text("时长(\(formatDuration(max(0, duration))))")
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundStyle(OneDayColors.muted)
-                            Spacer()
-                            Button("调整时间") { showTimePicker = true }
-                                .font(.system(size: 12.5, weight: .bold))
-                                .foregroundStyle(OneDayColors.primary)
+                        Text("时长(\(formatDuration(max(0, duration))))")
+                            .font(.system(size: 12.5, weight: .bold))
+                            .foregroundStyle(OneDayColors.muted)
+
+                        if dragging {
+                            HStack {
+                                Text(formatHm(startMillis, state.zone))
+                                Spacer()
+                                Text(live ? "进行中" : formatHm(endMillis ?? state.nowMillis, state.zone))
+                            }
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(OneDayColors.ink)
                         }
+
                         RangeTrack(
                             startMillis: $startMillis,
                             endMillis: $endMillis,
@@ -197,46 +225,45 @@ private struct ClipFormContent: View {
                             color: selectedId.flatMap { id in
                                 state.timeline.events.first { $0.id == id }.map { Color(argb: $0.colorArgb) }
                             } ?? OneDayColors.undefinedBorder,
-                            zone: state.zone)
+                            nowMillis: state.nowMillis,
+                            dragging: $dragging
+                        )
+
                         HStack {
-                            Text(formatHm(startMillis, state.zone))
+                            Text(formatHm(originalStart, state.zone))
                             Spacer()
-                            Text(live ? "进行中" : formatHm(endMillis ?? state.nowMillis, state.zone))
+                            Text(live ? "进行中" : formatHm(originalEnd ?? state.nowMillis, state.zone))
                         }
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(OneDayColors.muted)
                     }
                 }
-                .padding(16)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 12)
             }
+
+            // Footer: full-width 48pt Primary "保存" (Android SolidButton).
+            VStack(spacing: 6) {
+                if let err = state.editorError, !err.isEmpty {
+                    Text(err)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(OneDayColors.danger)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                AuxButton(title: "保存", tone: .primary, disabled: selectedId == nil || state.editorSaving,
+                          action: onSave)
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 12)
             .background(OneDayColors.sheet)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("取消", action: onClose).foregroundStyle(OneDayColors.muted)
-                }
-                ToolbarItem(placement: .principal) {
-                    Text(live ? "记录中" : "编辑记录")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(OneDayColors.ink)
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("保存", action: onSave)
-                        .font(.system(size: 15, weight: .heavy))
-                        .foregroundStyle(OneDayColors.primary)
-                }
-            }
         }
+        .background(OneDayColors.sheet)
         .presentationDetents([.fraction(0.70), .large])
         .sheet(isPresented: $showCategoryManager) { CategoryManageScreen(state: state) }
-        .sheet(isPresented: $showTimePicker) {
-            TimeRangePicker(startMillis: $startMillis, endMillis: $endMillis,
-                            live: live, zone: state.zone, nowMillis: state.nowMillis)
-        }
     }
 }
 
-/// 46pt RangeTrack: colour fill + white draggable handles, 1:1 follow, snap to minute on release.
+/// 46pt RangeTrack: fixed time base + 1:1 draggable white handles, snap to minute on release.
 private struct RangeTrack: View {
     @Binding var startMillis: Int64
     @Binding var endMillis: Int64?
@@ -244,21 +271,20 @@ private struct RangeTrack: View {
     let originalEnd: Int64?
     let live: Bool
     let color: Color
-    let zone: TimeZone
+    let nowMillis: Int64
+    @Binding var dragging: Bool
 
-    @State private var drag: (start: Bool, origin: Int64, startX: CGFloat)? = nil
-    @State private var trackWidth: CGFloat = 1
-    private let span: Int64 = 12 * 60 * MINUTE_MS
+    @State private var baseStart: Int64 = 0
+    @State private var baseEnd: Int64 = 0
+    @State private var initialized = false
+
+    private var total: Int64 { max(1, baseEnd - baseStart) }
 
     var body: some View {
         GeometryReader { geo in
             let width = max(1, geo.size.width)
-            let baseStart = min(originalStart - MINUTE_MS * 30, startMillis - MINUTE_MS * 30)
-            let baseEnd = max((originalEnd ?? originalStart) + MINUTE_MS * 30,
-                              (endMillis ?? originalStart) + MINUTE_MS * 30)
-            let total = max(1, baseEnd - baseStart)
-            let sFrac = CGFloat(Double((startMillis - baseStart)) / Double(total))
-            let eFrac = CGFloat(Double(((endMillis ?? (baseEnd - MINUTE_MS)) - baseStart)) / Double(total))
+            let sFrac = CGFloat(Double(startMillis - baseStart) / Double(total))
+            let eFrac = CGFloat(Double((endMillis ?? nowMillis) - baseStart) / Double(total))
             let x1 = sFrac * width
             let x2 = max(x1 + 2, eFrac * width)
 
@@ -267,91 +293,89 @@ private struct RangeTrack: View {
                 RoundedRectangle(cornerRadius: 12).fill(color)
                     .frame(width: max(2, x2 - x1), height: 46)
                     .offset(x: x1)
-                // handles (28pt hit area, white 5pt bar)
-                HandleView().frame(width: 28, height: 46).offset(x: x1 - 14)
-                    .gesture(DragGesture(minimumDistance: 0)
-                        .onChanged { v in
-                            if drag == nil { drag = (true, startMillis, v.startLocation.x) }
-                            let deltaMs = Int64(Double(v.location.x - (drag?.startX ?? 0)) / Double(width) * Double(total))
-                            let candidate = (drag?.origin ?? startMillis) + deltaMs
-                            startMillis = min(candidate, (endMillis ?? baseEnd) - MIN_SEGMENT_DURATION_MS)
-                        }
-                        .onEnded { _ in
-                            startMillis = floorToMinute(startMillis)
-                            drag = nil
-                        })
+                RangeHandle(isStart: true, x: x1, width: width, total: total,
+                            value: $startMillis,
+                            limit: { (endMillis ?? nowMillis) - MIN_SEGMENT_DURATION_MS },
+                            dragging: $dragging)
                 if !live {
-                    HandleView().frame(width: 28, height: 46).offset(x: x2 - 14)
-                        .gesture(DragGesture(minimumDistance: 0)
-                            .onChanged { v in
-                                if drag == nil { drag = (false, endMillis ?? baseEnd, v.startLocation.x) }
-                                let deltaMs = Int64(Double(v.location.x - (drag?.startX ?? 0)) / Double(width) * Double(total))
-                                let candidate = (drag?.origin ?? baseEnd) + deltaMs
-                                endMillis = max(candidate, startMillis + MIN_SEGMENT_DURATION_MS)
-                            }
-                            .onEnded { _ in
-                                if let e = endMillis { endMillis = floorToMinute(e) }
-                                drag = nil
-                            })
+                    RangeHandle(isStart: false, x: x2, width: width, total: total,
+                                value: Binding(
+                                    get: { endMillis ?? nowMillis },
+                                    set: { endMillis = $0 }),
+                                limit: { startMillis + MIN_SEGMENT_DURATION_MS },
+                                dragging: $dragging)
                 }
             }
-            .onAppear { trackWidth = width }
         }
         .frame(height: 46)
-    }
-}
-
-private struct HandleView: View {
-    var body: some View {
-        VStack { Spacer()
-            RoundedRectangle(cornerRadius: 2.5).fill(.white).frame(width: 5, height: 30)
-            Spacer()
-        }
-    }
-}
-
-/// Minute-precision start/end picker for the sheet's "调整时间" action.
-private struct TimeRangePicker: View {
-    @Binding var startMillis: Int64
-    @Binding var endMillis: Int64?
-    let live: Bool
-    let zone: TimeZone
-    let nowMillis: Int64
-    @Environment(\.dismiss) private var dismiss
-    @State private var startDate = Date()
-    @State private var endDate = Date()
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 18) {
-                DatePicker("开始", selection: $startDate, displayedComponents: [.date, .hourAndMinute])
-                if !live {
-                    DatePicker("结束", selection: $endDate, displayedComponents: [.date, .hourAndMinute])
-                }
-                Spacer()
-            }
-            .padding(20)
-            .navigationTitle("调整时间")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("取消") { dismiss() }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("确定") {
-                        startMillis = floorToMinute(Int64(startDate.timeIntervalSince1970 * 1000))
-                        if !live {
-                            endMillis = floorToMinute(Int64(endDate.timeIntervalSince1970 * 1000))
-                        }
-                        dismiss()
-                    }.foregroundStyle(OneDayColors.primary)
-                }
-            }
-        }
-        .presentationDetents([.medium])
         .onAppear {
-            startDate = Date(timeIntervalSince1970: Double(startMillis) / 1000)
-            endDate = Date(timeIntervalSince1970: Double(endMillis ?? nowMillis) / 1000)
+            if !initialized {
+                let origEnd = originalEnd ?? originalStart
+                baseStart = min(originalStart, startMillis) - MINUTE_MS * 30
+                baseEnd = max(origEnd, endMillis ?? nowMillis) + MINUTE_MS * 30
+                initialized = true
+            }
+        }
+    }
+}
+
+/// UIKit pan recognizer gives exact translation from gesture start — no @State lag.
+private struct RangeHandle: UIViewRepresentable {
+    let isStart: Bool
+    let x: CGFloat
+    let width: CGFloat
+    let total: Int64
+    @Binding var value: Int64
+    let limit: () -> Int64
+    @Binding var dragging: Bool
+
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView(frame: CGRect(x: 0, y: 0, width: 28, height: 46))
+        view.backgroundColor = .clear
+        let bar = UIView(frame: CGRect(x: 11.5, y: 8, width: 5, height: 30))
+        bar.backgroundColor = .white
+        bar.layer.cornerRadius = 2.5
+        view.addSubview(bar)
+        let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handlePan(_:)))
+        view.addGestureRecognizer(pan)
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        context.coordinator.parent = self
+        uiView.frame = CGRect(x: x - 14, y: 0, width: 28, height: 46)
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var parent: RangeHandle
+        private var lastX: CGFloat = 0
+
+        init(parent: RangeHandle) { self.parent = parent }
+
+        @objc func handlePan(_ g: UIPanGestureRecognizer) {
+            guard let view = g.view else { return }
+            // Translation is measured in the fixed track (superview), not in the moving handle.
+            let reference = view.superview ?? view
+            let tx = g.translation(in: reference).x
+            switch g.state {
+            case .began:
+                lastX = 0
+                parent.dragging = true
+            case .changed:
+                let dx = tx - lastX
+                lastX = tx
+                let deltaMs = Int64(Double(dx / parent.width) * Double(parent.total))
+                let cand = parent.value + deltaMs
+                let bound = parent.limit()
+                parent.value = parent.isStart ? min(cand, bound) : max(cand, bound)
+            case .ended, .cancelled:
+                parent.value = floorToMinute(parent.value)
+                parent.dragging = false
+            default: break
+            }
         }
     }
 }

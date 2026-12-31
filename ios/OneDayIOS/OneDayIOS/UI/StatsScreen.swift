@@ -25,10 +25,7 @@ struct StatsScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Button { state.pop() } label: {
-                    Image(systemName: "chevron.left").font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(OneDayColors.ink).frame(width: 36, height: 36)
-                }
+                BackIconButton { state.pop() }
                 Text("统计").font(.system(size: 19, weight: .heavy)).foregroundStyle(OneDayColors.ink)
                 Spacer()
             }
@@ -49,10 +46,7 @@ struct StatsScreen: View {
                             Button("本月") { let t = ODDate.today(in: state.zone); startDate = t.monthFirst; endDate = t }
                             Button("近 30 天") { let t = ODDate.today(in: state.zone); startDate = t.addingDays(-29); endDate = t }
                         } label: {
-                            Image(systemName: "calendar").font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(OneDayColors.primary)
-                                .frame(width: 36, height: 36)
-                                .background(OneDayColors.field).clipShape(Circle())
+                            AuxIconGlyph(icon: "calendar")
                         }
                     }
                     Text(period.title)

@@ -28,10 +28,7 @@ struct CalendarScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Button { state.pop() } label: {
-                    Image(systemName: "chevron.left").font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(OneDayColors.ink).frame(width: 36, height: 36)
-                }
+                BackIconButton { state.pop() }
                 Spacer()
                 Text("\(month.year)年\(month.month)月")
                     .font(.system(size: 18, weight: .heavy))

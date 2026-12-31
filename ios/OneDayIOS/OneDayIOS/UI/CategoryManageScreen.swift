@@ -11,6 +11,10 @@ struct CategoryManageScreen: View {
     @State private var orderedIds: [String] = []
     @State private var dragLocation: CGPoint = .zero
 
+    private let chipGap: CGFloat = 5
+    private let rowGap: CGFloat = 7
+    private let chipHeight: CGFloat = 36
+
     private var visible: [EventType] { state.timeline.events.visibleEvents }
 
     private var defaultColorDiffs: [(name: String, from: UInt64, to: UInt64)] {
@@ -24,60 +28,98 @@ struct CategoryManageScreen: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("长按分类拖动排序，点击编辑")
-                        .font(.system(size: 12, weight: .medium))
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("长按拖动排序")
+                        .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(OneDayColors.muted)
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 3), spacing: 7) {
-                        ForEach(visible) { event in
-                            CategoryManageCell(
-                                event: event,
-                                isDragging: dragId == event.id,
-                                onEdit: { editing = event; isNew = false },
-                                onDragStart: { dragId = event.id; orderedIds = visible.map { $0.id } },
-                                onDragMove: { loc in dragLocation = loc },
-                                onDragEnd: { handleDrop(event.id) }
-                            )
+                        .padding(.leading, 2)
+                        .padding(.bottom, 8)
+                    GeometryReader { gridGeo in
+                        let cellWidth = max(1, (gridGeo.size.width - chipGap * 2) / 3)
+                        let stepX = cellWidth + chipGap
+                        let stepY = chipHeight + rowGap
+                        let gridRows = (visible.count + 1 + 2) / 3
+                        ZStack(alignment: .topLeading) {
+                            ForEach(Array(visible.enumerated()), id: \.element.id) { index, event in
+                                CategoryManageCell(
+                                    event: event,
+                                    isDragging: dragId == event.id,
+                                    onEdit: { editing = event; isNew = false },
+                                    onDragStart: {
+                                        dragId = event.id
+                                        orderedIds = visible.map { $0.id }
+                                    },
+                                    onDragMove: { loc in
+                                        dragLocation = CGPoint(x: loc.x - gridGeo.frame(in: .global).origin.x,
+                                                               y: loc.y - gridGeo.frame(in: .global).origin.y)
+                                    },
+                                    onDragEnd: { handleDrop(event.id, cellWidth: cellWidth) }
+                                )
+                                .frame(width: cellWidth, height: chipHeight)
+                                .offset(x: stepX * CGFloat(index % 3),
+                                        y: stepY * CGFloat(index / 3))
+                                .zIndex(dragId == event.id ? 1 : 0)
+                            }
+                            // Fixed "添加" tile immediately after the last category (Android exact).
+                            let addIndex = visible.count
+                            Button {
+                                let maxOrder = visible.map { $0.sortOrder }.max() ?? -1
+                                editing = EventType(id: "custom-\(UUID().uuidString)", name: "",
+                                                    colorArgb: 0xFF94A3B8, iconKey: "label",
+                                                    sortOrder: maxOrder + 1, builtin: false)
+                                isNew = true
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "plus")
+                                        .font(.system(size: 14, weight: .bold))
+                                    Text("添加")
+                                        .font(.system(size: 14, weight: .bold))
+                                }
+                                .foregroundStyle(OneDayColors.primary)
+                                .frame(width: cellWidth, height: chipHeight)
+                                .background(OneDayColors.sheet)
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                                .overlay(RoundedRectangle(cornerRadius: 10)
+                                    .stroke(OneDayColors.primary.opacity(0.55), lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+                            .offset(x: stepX * CGFloat(addIndex % 3),
+                                    y: stepY * CGFloat(addIndex / 3))
                         }
-                    }
-                    Button {
-                        let maxOrder = visible.map { $0.sortOrder }.max() ?? -1
-                        editing = EventType(id: "custom-\(UUID().uuidString)", name: "", colorArgb: 0xFF94A3B8,
-                                            iconKey: "label", sortOrder: maxOrder + 1, builtin: false)
-                        isNew = true
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "plus")
-                            Text("添加分类")
-                        }
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(OneDayColors.primary)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(OneDayColors.field)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .frame(height: max(chipHeight, stepY * CGFloat(gridRows) - rowGap))
                     }
                 }
                 .padding(16)
             }
             .background(OneDayColors.background)
-            .navigationTitle("分类设置")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("返回") { dismiss() }.foregroundStyle(OneDayColors.primary)
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("恢复默认配色") {
-                        let diffs = defaultColorDiffs
-                        if diffs.isEmpty {
-                            state.emit("已是默认配色")
-                        } else {
-                            showResetConfirm = true
+            .navigationBarHidden(true)
+            .safeAreaInset(edge: .top) {
+                VStack(spacing: 0) {
+                    HStack(spacing: 8) {
+                        BackIconButton { dismiss() }
+                        Spacer()
+                        Text("编辑分类")
+                            .font(.system(size: 19, weight: .heavy))
+                            .foregroundStyle(OneDayColors.ink)
+                        Spacer()
+                        Button("恢复默认配色") {
+                            let diffs = defaultColorDiffs
+                            if diffs.isEmpty {
+                                state.emit("已是默认配色")
+                            } else {
+                                showResetConfirm = true
+                            }
                         }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 14, weight: .regular))
+                        .foregroundStyle(OneDayColors.primary)
                     }
-                    .font(.system(size: 14, weight: .regular))
-                    .foregroundStyle(OneDayColors.primary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .frame(height: 64)
+                    Rectangle().fill(OneDayColors.border).frame(height: 0.5)
                 }
+                .background(OneDayColors.sheet)
             }
             .alert("恢复默认配色？", isPresented: $showResetConfirm) {
                 Button("恢复", role: .destructive) {
@@ -104,16 +146,17 @@ struct CategoryManageScreen: View {
         }
     }
 
-    private func handleDrop(_ id: String) {
+    private func handleDrop(_ id: String, cellWidth: CGFloat) {
         var ids = orderedIds.isEmpty ? visible.map({ $0.id }) : orderedIds
         guard let from = ids.firstIndex(of: id) else { dragId = nil; return }
-        ids.remove(at: from)
-        // 3-column row/column mapping from the drag location.
-        let columnWidth = UIScreen.main.bounds.width / 3
-        let col = min(2, max(0, Int(dragLocation.x / columnWidth)))
-        let row = max(0, Int((dragLocation.y - 110) / 51))
+        let stepX = cellWidth + chipGap
+        let stepY = chipHeight + rowGap
+        let col = min(2, max(0, Int((dragLocation.x + chipGap / 2) / stepX)))
+        let row = max(0, Int((dragLocation.y + rowGap / 2) / stepY))
         let target = min(ids.count, row * 3 + col)
-        ids.insert(id, at: target)
+        ids.remove(at: from)
+        let clamped = min(target, ids.count)
+        ids.insert(id, at: clamped)
         state.store.reorderEventTypes(ids)
         dragId = nil
         orderedIds = []
@@ -133,28 +176,45 @@ private struct CategoryManageCell: View {
     let onDragStart: () -> Void
     let onDragMove: (CGPoint) -> Void
     let onDragEnd: () -> Void
+    @State private var dragStarted = false
 
     var body: some View {
-        Button(action: onEdit) {
-            HStack(spacing: 5) {
+        GeometryReader { geo in
+            let origin = geo.frame(in: .global).origin
+            HStack(spacing: 3) {
                 Circle().fill(Color(argb: event.colorArgb)).frame(width: 6, height: 6)
-                Text(event.name).font(.system(size: 14, weight: .medium))
+                Text(event.name).font(.system(size: 14, weight: .bold))
                     .foregroundStyle(OneDayColors.ink).lineLimit(1)
             }
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .background(OneDayColors.field)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(OneDayColors.border, lineWidth: 0.6))
+            .frame(maxWidth: .infinity, minHeight: 36)
+            .background(isDragging ? OneDayColors.field : Color(hex: 0xFFFAF7FE))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10)
+                .stroke(isDragging ? OneDayColors.primary : Color(hex: 0xFFEEE6F8),
+                        lineWidth: isDragging ? 1.2 : 0.5))
+            .scaleEffect(isDragging ? 1.04 : 1)
+            .shadow(color: isDragging ? OneDayColors.scrim : .clear,
+                    radius: isDragging ? 8 : 0, y: isDragging ? 4 : 0)
+            .contentShape(RoundedRectangle(cornerRadius: 10))
+            .onTapGesture { onEdit() }
+            .gesture(
+                LongPressGesture(minimumDuration: 0.3)
+                    .sequenced(before: DragGesture(minimumDistance: 0))
+                    .onChanged { value in
+                        switch value {
+                        case .second(true, let drag?):
+                            if !dragStarted { dragStarted = true; onDragStart() }
+                            onDragMove(CGPoint(x: origin.x + drag.location.x,
+                                               y: origin.y + drag.location.y))
+                        default: break
+                        }
+                    }
+                    .onEnded { value in
+                        if case .second(true, _) = value { onDragEnd() }
+                        dragStarted = false
+                    }
+            )
         }
-        .scaleEffect(isDragging ? 1.05 : 1)
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 8)
-                .onChanged { v in
-                    if !isDragging { onDragStart() }
-                    onDragMove(v.location)
-                }
-                .onEnded { _ in onDragEnd() }
-        )
     }
 }
 
@@ -191,7 +251,17 @@ struct CategoryDialog: View {
     }
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            HStack {
+                Text(isNew ? "添加分类" : "编辑分类")
+                    .font(.system(size: 18, weight: .heavy))
+                    .foregroundStyle(OneDayColors.ink)
+                Spacer()
+                CloseIconButton { dismiss() }
+            }
+            .frame(height: 56)
+            .padding(.horizontal, 16)
+
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     VStack(alignment: .leading, spacing: 6) {
@@ -240,60 +310,50 @@ struct CategoryDialog: View {
                             }
                         }
                         // Hue strip + Saturation/Brightness square
-                        HStack(spacing: 10) {
-                            VStack(spacing: 4) {
-                                ColorSlider(value: $hue, range: 0...360, color: Color(hue: hue / 360, saturation: 1, brightness: 1))
-                                    .frame(height: 22)
-                                Text("色相").font(.system(size: 10)).foregroundStyle(OneDayColors.muted)
-                            }
-                            Spacer()
+                        VStack(spacing: 4) {
+                            ColorSlider(value: $hue, range: 0...360, color: Color(hue: hue / 360, saturation: 1, brightness: 1))
+                                .frame(height: 22)
+                            Text("色相").font(.system(size: 10)).foregroundStyle(OneDayColors.muted)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        HStack(spacing: 10) {
-                            VStack(spacing: 4) {
-                                SaturationBrightnessPad(hue: $hue, saturation: $saturation, brightness: $brightness)
-                                    .frame(height: 110)
-                                Text("饱和度 / 亮度").font(.system(size: 10)).foregroundStyle(OneDayColors.muted)
-                            }
+                        VStack(spacing: 4) {
+                            SaturationBrightnessPad(hue: $hue, saturation: $saturation, brightness: $brightness)
+                                .frame(height: 110)
+                            Text("饱和度 / 亮度").font(.system(size: 10)).foregroundStyle(OneDayColors.muted)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                    }
-                    if !isNew && !event.builtin {
-                        Button("删除分类", role: .destructive) { showDelete = true }
-                            .font(.system(size: 14, weight: .bold))
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .background(OneDayColors.dangerContainer)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
                 }
                 .padding(16)
             }
             .background(OneDayColors.sheet)
-            .navigationTitle(isNew ? "添加分类" : "编辑分类")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("取消") { dismiss() }.foregroundStyle(OneDayColors.muted)
+
+            VStack(spacing: 8) {
+                if !isNew && !event.builtin {
+                    AuxButton(title: "删除分类", icon: "trash", tone: .dangerSoft) { showDelete = true }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("保存") {
-                        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if trimmed.isEmpty { state.emit("名称不能为空"); return }
-                        let argb = color.argbUInt64 | 0xFF000000
-                        let updated = EventType(id: event.id, name: trimmed, colorArgb: argb,
-                                                iconKey: event.iconKey, sortOrder: event.sortOrder,
-                                                builtin: event.builtin, groupId: event.groupId, hidden: false)
-                        if let err = state.store.upsertEventType(event: updated) {
-                            state.emit(err)
-                        } else {
-                            state.emit("已保存分类「\(trimmed)」")
-                            onDone()
-                            dismiss()
-                        }
+                AuxButton(title: "保存", tone: .primary) {
+                    let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if trimmed.isEmpty { state.emit("名称不能为空"); return }
+                    let argb = color.argbUInt64 | 0xFF000000
+                    let updated = EventType(id: event.id, name: trimmed, colorArgb: argb,
+                                            iconKey: event.iconKey, sortOrder: event.sortOrder,
+                                            builtin: event.builtin, groupId: event.groupId, hidden: false)
+                    if let err = state.store.upsertEventType(event: updated) {
+                        state.emit(err)
+                    } else {
+                        state.emit("已保存分类「\(trimmed)」")
+                        onDone()
+                        dismiss()
                     }
-                    .font(.system(size: 15, weight: .heavy))
-                    .foregroundStyle(OneDayColors.primary)
                 }
             }
-            .alert("删除分类？", isPresented: $showDelete) {
+            .padding(.horizontal, 16)
+            .padding(.bottom, 12)
+            .background(OneDayColors.sheet)
+        }
+        .background(OneDayColors.sheet)
+        .alert("删除分类？", isPresented: $showDelete) {
                 Button("删除", role: .destructive) {
                     _ = state.store.hideEventType(id: event.id)
                     state.emit("已删除分类")
