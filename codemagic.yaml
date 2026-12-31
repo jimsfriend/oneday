@@ -48,6 +48,9 @@ workflows:
     name: OneDay iOS TestFlight (signed)
     instance_type: mac_mini_m2
     max_build_duration: 60
+    # 复用 Codemagic 中已配置的 App Store Connect API key（名称 apple）
+    integrations:
+      app_store_connect: apple
     environment:
       xcode: latest
       ios_signing:
@@ -94,8 +97,11 @@ workflows:
       - ios/OneDayIOS/build/export/*.ipa
       - ios/OneDayIOS/build/OneDay.xcarchive/**/*
     publishing:
-      # 与 Dave Music 已跑通方式一致：上传 TestFlight 在 Codemagic UI / Transporter 完成，
-      # YAML 只负责产出签名 IPA（见上方 artifacts）
+      # 上传 IPA 到 TestFlight（submit_to_testflight: false 表示不送外测审核，
+      # 仅内部测试可见，与 exportOptions 的 testFlightInternalTestingOnly 配合）
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: false
       email:
         recipients:
           - jimsfriend@163.com
