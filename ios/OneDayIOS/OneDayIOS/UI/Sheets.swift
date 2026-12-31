@@ -295,7 +295,7 @@ private struct RangeTrack: View {
         // Fixed from construction, not .onAppear: before onAppear total was 1 and both
         // handles were placed at epoch-scale x, so one side could be laid out off-screen.
         self.baseStart = min(originalStart, startMillis.wrappedValue) - MINUTE_MS * 30
-        self.baseEnd = max(origEnd, endMillis?.wrappedValue ?? nowMillis) + MINUTE_MS * 30
+        self.baseEnd = max(origEnd, endMillis.wrappedValue ?? nowMillis) + MINUTE_MS * 30
     }
 
     private var total: Int64 { max(1, baseEnd - baseStart) }
