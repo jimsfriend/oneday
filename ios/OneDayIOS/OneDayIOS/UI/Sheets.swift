@@ -88,8 +88,10 @@ struct ClipFormSheet: View {
             live: editor.endMillis == nil,
             onClose: { state.closeEditor(); dismiss() },
             onSave: {
+                // Do not call dismiss() here: saveEditor sets state.editor = nil, which
+                // automatically dismisses .sheet(item:). Calling both caused a double
+                // dismiss crash on iOS 27.
                 state.saveEditor(eventId: selectedId, note: note, newStart: startMillis, newEnd: endMillis)
-                if state.editor == nil { dismiss() }
             }
         )
     }
@@ -124,9 +126,9 @@ struct AddClipSheet: View {
             live: false,
             onClose: { state.cancelAddClip(); dismiss() },
             onSave: {
+                // saveAddClip clears state.addDraft, which dismisses .sheet(item:) by itself.
                 let end = endMillis ?? draft.endMillis
                 state.saveAddClip(eventId: selectedId, note: note, start: startMillis, end: end)
-                if state.addDraft == nil { dismiss() }
             }
         )
     }
@@ -433,7 +435,11 @@ private struct RangeHandle: UIViewRepresentable {
                 parent.activeHandle = parent.handleIndex
             case .changed:
                 let deltaMs = Int64(Double(tx / parent.width) * Double(parent.total))
-                parent.value = (startValue + deltaMs).clamped(to: parent.minValue...parent.maxValue)
+                // Never construct an inverted ClosedRange: Swift traps with
+                // "Range requires lowerBound <= upperBound" if minValue > maxValue.
+                let lo = min(parent.minValue, parent.maxValue)
+                let hi = max(parent.minValue, parent.maxValue)
+                parent.value = (startValue + deltaMs).clamped(to: lo...hi)
             case .ended, .cancelled:
                 parent.dragging = false
                 parent.activeHandle = nil

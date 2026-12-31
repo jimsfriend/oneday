@@ -67,7 +67,8 @@ final class TimelineController: ObservableObject {
             scrollY = initialMinute * fit - usableHeightPx * 0.68
             isFollowing = false
         } else {
-            pxPerMinute = pxPerMinute.clamped(to: stops.first!...stops.last!)
+            let s = stops
+            pxPerMinute = pxPerMinute.clamped(to: min(s[0], s[s.count - 1])...max(s[0], s[s.count - 1]))
         }
         syncNow(nowMillis)
     }
@@ -144,7 +145,8 @@ final class TimelineController: ObservableObject {
         let oldScale = pxPerMinute
         let contentY = scrollY + (Float(anchorCentroid.y) - verticalInsetPx)
         let anchorTime = contentY / oldScale
-        let newScale = (oldScale * Float(zoom)).clamped(to: stops.first!...stops.last!)
+        let s = stops
+        let newScale = (oldScale * Float(zoom)).clamped(to: min(s[0], s[s.count - 1])...max(s[0], s[s.count - 1]))
         pxPerMinute = newScale
         scrollY = anchorTime * newScale - (Float(anchorCentroid.y) - verticalInsetPx) - Float(panY)
         updateNowVisibility()
@@ -161,10 +163,10 @@ final class TimelineController: ObservableObject {
     func zoom(factor: Float, focusY: Float) {
         guard initialized else { return }
         cancelMotion()
-        let minScale = frozenNow == nil ? stops.first! : baseFitPxPerMinute
-        let maxScale = stops.last!
+        let minScale = frozenNow == nil ? stops[0] : baseFitPxPerMinute
+        let maxScale = stops[stops.count - 1]
         let contentMinute = minuteForY(focusY)
-        let next = (pxPerMinute * factor).clamped(to: minScale...maxScale)
+        let next = (pxPerMinute * factor).clamped(to: min(minScale, maxScale)...max(minScale, maxScale))
         pxPerMinute = next
         scrollY = contentMinute * next - (focusY - verticalInsetPx)
         isFollowing = false
