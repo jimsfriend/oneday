@@ -507,7 +507,7 @@ private struct TimelineDrawView: View {
                     if isSelected {
                         context.stroke(path, with: .color(OneDayColors.selection), lineWidth: 2)
                     }
-                    let realHeight = (seg.endOr(nowMillis) - seg.startMillis) / 60_000 * ppm
+                    let realHeight = Float(seg.endOr(nowMillis) - seg.startMillis) / 60_000 * ppm
                     if realHeight >= 12 && height >= 28 {
                         let x = CGFloat(left + 10)
                         let y = CGFloat(y1 + 6)
