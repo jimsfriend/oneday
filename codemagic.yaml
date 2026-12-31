@@ -51,8 +51,11 @@ workflows:
     environment:
       xcode: latest
       ios_signing:
-        distribution_type: app_store
-        bundle_identifier: online.play-together.diary
+        # 按引用名精确指定已导入的匹配证书与描述文件，避免自动匹配混入团队其他无证书描述文件
+        provisioning_profiles:
+          - oneday_app_store
+        certificates:
+          - oneday_distribution
     scripts:
       - name: Install XcodeGen
         script: brew install xcodegen
