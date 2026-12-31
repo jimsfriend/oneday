@@ -190,13 +190,12 @@ struct TimelineCanvasView: View {
                     let dist = value.location.y - (dragStart?.y ?? value.startLocation.y)
                     let duration = max(0.05, value.time.timeIntervalSince(value.startTime))
                     let velocity = Float(dist / duration)
-                    controller.scrollY = (dragScrollY - Float(dist)).clamped(
-                        to: -controller.verticalInsetPx - 40...
-                            Float(DAY_MINUTES) * controller.pxPerMinute + controller.verticalInsetPx - controller.usableHeightPx + 40)
+                    let minScroll = -controller.verticalInsetPx - 40
+                    let maxScroll = Float(DAY_MINUTES) * controller.pxPerMinute
+                        + controller.verticalInsetPx - controller.usableHeightPx + 40
+                    controller.scrollY = (dragScrollY - Float(dist)).clamped(to: minScroll...maxScroll)
                     // Simple fling decay over 0.35s.
-                    let target = (controller.scrollY - velocity * 0.16).clamped(
-                        to: -controller.verticalInsetPx - 40...
-                            Float(DAY_MINUTES) * controller.pxPerMinute + controller.verticalInsetPx - controller.usableHeightPx + 40)
+                    let target = (controller.scrollY - velocity * 0.16).clamped(to: minScroll...maxScroll)
                     withAnimation(.easeOut(duration: 0.32)) { controller.scrollY = target }
                     dragStart = nil
                     // Tap / long press hit test when movement is small.
