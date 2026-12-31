@@ -310,10 +310,11 @@ private struct TimelineGestureHost: UIViewRepresentable {
             case .changed:
                 let dy = y - lastPanY
                 lastPanY = y
-                if abs(dy) > 0.1 {
-                    panned = true
-                    controller.panByPixels(Float(dy))
-                }
+                // Android detectTapGestures uses a touch slop (~8dp). A 0.1pt threshold
+                // turned every tap's micro-jitter into a pan and swallowed the tap.
+                if !panned && abs(y) <= 6 { break }
+                panned = true
+                controller.panByPixels(Float(dy))
             case .ended, .cancelled:
                 let vy = Float(g.velocity(in: view).y)
                 if panned { controller.fling(velocityY: vy) }
@@ -345,13 +346,21 @@ private struct TimelineGestureHost: UIViewRepresentable {
             clips().first { clip in
                 let y1 = CGFloat(controller.yForMillis(clip.visibleStart))
                 let y2 = CGFloat(controller.yForMillis(clip.visibleEnd))
-                return point.y >= y1 - 1 && point.y <= y2 + 1 &&
-                       point.x >= CGFloat(controller.chipLeftPx)
+                let height = y2 - y1
+                let isBlank = isVirtualGap(clip.segment.id) || clip.segment.isPendingEdit
+                let hitHalf: CGFloat = isBlank || isVirtualFuture(clip.segment.id) ? 20 : 1
+                let top = height >= hitHalf * 2 ? y1 : (y1 + y2) / 2 - hitHalf
+                let bottom = height >= hitHalf * 2 ? y2 : (y1 + y2) / 2 + hitHalf
+                return point.y >= top && point.y <= bottom &&
+                       point.x >= CGFloat(controller.chipLeftPx) - 4
             }
         }
 
         @objc func handleTap(_ g: UITapGestureRecognizer) {
-            guard g.state == .ended, !pinchActive, !longPressed, !panned, let view = g.view else { return }
+            guard g.state == .ended, let view = g.view else { return }
+            let wasPanned = panned
+            panned = false
+            guard !pinchActive, !longPressed, !wasPanned else { return }
             if let hit = hitClip(at: g.location(in: view)) { onTap(hit) }
         }
 
@@ -465,34 +474,71 @@ private struct TimelineDrawView: View {
                                               nowMillis: nowMillis, anchorMillis: controller.anchorMillis)
             let eventsById = Dictionary(uniqueKeysWithValues: events.map { ($0.id, $0) })
             for clip in clips {
+                let seg = clip.segment
+                // Future time stays visually blank (Android: no virtual chip), but the
+                // gesture host keeps a tap target so future time can still be pre-recorded.
+                if isVirtualFuture(seg.id) { continue }
                 let y1 = controller.yForMillis(clip.visibleStart)
                 let y2 = controller.yForMillis(clip.visibleEnd)
                 let height = y2 - y1
                 if height < 1 { continue }
                 let rect = CGRect(x: CGFloat(left), y: CGFloat(y1 + 1),
                                   width: CGFloat(max(20, w - left - 10)), height: CGFloat(max(2, height - 2)))
-                let seg = clip.segment
                 let category = seg.displayEvent(eventsById)
                 let isVirtual = isVirtualGap(seg.id)
-                let isPending = seg.isPendingEdit
+                let isPending = !clip.isLive && (
+                    seg.isPendingEdit ||
+                    category?.id == PENDING_EVENT_ID && seg.note.isEmpty ||
+                    (category == nil && seg.note.isEmpty)
+                )
+                let pendingEdit = !clip.isLive && (isVirtual || isPending)
                 let isHit = !searchTokens.isEmpty && hitIds.contains(seg.id)
                 let isDimmed = !searchTokens.isEmpty && !isHit
                 let isSelected = selectedIds.contains(seg.id)
 
+                // Unified "待编辑" (Android): translucent grey body + dashed border, no solid chip.
+                if pendingEdit && searchTokens.isEmpty {
+                    let bodyRect = rect.insetBy(dx: 0, dy: min(0.8, max(0, (rect.height - 0.2) / 2)))
+                    let path = Path(roundedRect: bodyRect, cornerRadius: min(13, bodyRect.height / 2))
+                    context.fill(path, with: .color(OneDayColors.undefinedFill.opacity(0.38)))
+                    let dashPath = Path(roundedRect: bodyRect.insetBy(dx: 0.6, dy: 0.6),
+                                        cornerRadius: min(12.4, max(0, bodyRect.height / 2 - 0.6)))
+                    context.stroke(dashPath, with: .color(OneDayColors.undefinedBorder.opacity(0.78)),
+                                   lineWidth: 1.1, dash: [6, 5])
+                    if isSelected {
+                        context.stroke(path, with: .color(OneDayColors.selection), lineWidth: 2)
+                    }
+                    let realHeight = (seg.endOr(nowMillis) - seg.startMillis) / 60_000 * ppm
+                    if realHeight >= 12 && height >= 28 {
+                        let x = CGFloat(left + 10)
+                        let y = CGFloat(y1 + 6)
+                        let ink = OneDayColors.undefinedText.opacity(0.72)
+                        if let t = context.resolveText(at: CGPoint(x: x, y: y), text: "待编辑",
+                                                       font: .system(size: 12, weight: .bold),
+                                                       color: ink, anchor: .topLeading) {
+                            context.draw(t, at: CGPoint(x: x, y: y), anchor: .topLeading)
+                        }
+                        if let t = context.resolveText(
+                            at: CGPoint(x: x, y: y + 17),
+                            text: "\(formatHm(seg.startMillis, zone)) – \(formatHm(seg.endOr(nowMillis), zone))",
+                            font: .system(size: 10.5, weight: .medium), color: ink, anchor: .topLeading) {
+                            context.draw(t, at: CGPoint(x: x, y: y + 17), anchor: .topLeading)
+                        }
+                    }
+                    continue
+                }
+
                 var fill: Color
                 var ink: Color
-                if isVirtual || isPending {
-                    fill = isPending ? OneDayColors.pendingEditFill : OneDayColors.undefinedFill
-                    ink = isPending ? OneDayColors.pendingEditText : OneDayColors.undefinedText
-                } else if seg.isLive {
+                if seg.isLive {
                     fill = OneDayColors.liveFill
                     ink = OneDayColors.liveText
                 } else if let cat = category {
                     fill = Color(argb: cat.colorArgb)
                     ink = bulkInk(cat.colorArgb)
                 } else {
-                    fill = OneDayColors.undefinedFill
-                    ink = OneDayColors.undefinedText
+                    fill = OneDayColors.pendingEditFill
+                    ink = OneDayColors.pendingEditText
                 }
                 if isDimmed { fill = fill.opacity(0.34); ink = OneDayColors.inkSoft.opacity(0.9) }
 
@@ -500,19 +546,15 @@ private struct TimelineDrawView: View {
                 context.fill(path, with: .color(fill))
                 let strokeColor: Color = isSelected ? OneDayColors.selection :
                     (isHit ? (searchTokens.isEmpty ? OneDayColors.primary : OneDayColors.sun) :
-                        (isVirtual || isPending ? (isPending ? Color(hex: 0xFF9B5CF6) : OneDayColors.undefinedBorder) :
-                            (seg.isLive ? OneDayColors.liveBorder : .clear)))
+                        (seg.isLive ? OneDayColors.liveBorder : .clear))
                 if strokeColor != .clear {
                     context.stroke(path, with: .color(strokeColor),
                                    lineWidth: isSelected || isHit ? 2 : 1)
                 }
-                if isPending || isVirtual {
-                    context.stroke(path, with: .color(OneDayColors.undefinedBorder), lineWidth: 0.8)
-                }
 
                 // Chip content when tall enough
-                if height >= 24 && !isVirtual && !(hideLiveChip && seg.isLive) {
-                    let title = seg.isLive ? "进行中" : (category?.name ?? (seg.note.isEmpty ? "未记录" : ""))
+                if height >= 24 && !(hideLiveChip && seg.isLive) {
+                    let title = seg.isLive ? "进行中" : (category?.name ?? (seg.note.isEmpty ? "待编辑" : ""))
                     let note = seg.note.isEmpty ? "" : seg.note
                     let duration = formatCompactDuration(seg.endOr(nowMillis) - seg.startMillis)
                     let x = CGFloat(left + 10)
@@ -540,12 +582,6 @@ private struct TimelineDrawView: View {
                         context.fill(Path(ellipseIn: CGRect(x: CGFloat(left + 10), y: CGFloat(y1 + height - 11),
                                                            width: 6, height: 6)),
                                      with: .color(OneDayColors.liveDot))
-                    }
-                } else if isVirtual && height >= 28 && searchTokens.isEmpty {
-                    if let t = context.resolveText(at: CGPoint(x: CGFloat(left + 10), y: CGFloat(y1 + 6)),
-                                                   text: "（空）", font: .system(size: 11, weight: .medium),
-                                                   color: OneDayColors.undefinedText, anchor: .topLeading) {
-                        context.draw(t, at: CGPoint(x: CGFloat(left + 10), y: CGFloat(y1 + 6)), anchor: .topLeading)
                     }
                 }
             }

@@ -56,23 +56,38 @@ private final class SQLiteDB {
             throw NSError(domain: "OneDaySQLite", code: -1, userInfo: [NSLocalizedDescriptionKey: "open failed"])
         }
         self.handle = opened
-        sqlite3_exec(handle, "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = OFF;", nil, nil, nil)
+        _ = exec("PRAGMA journal_mode = WAL;")
+        _ = exec("PRAGMA foreign_keys = OFF;")
     }
 
     deinit { sqlite3_close(handle) }
 
+    /// Executes a SQL string that may contain multiple statements (sqlite3_prepare_v2
+    /// compiles only the first statement and returns the tail pointer).
     func exec(_ sql: String, _ bindings: [SQLiteValue] = []) -> Bool {
-        var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(handle, sql, -1, &stmt, nil) == SQLITE_OK, let s = stmt else {
-            NSLog("OneDay SQLite prepare error: %@ | %@", sql, String(cString: sqlite3_errmsg(handle)))
-            return false
-        }
-        defer { sqlite3_finalize(s) }
-        bind(s, bindings)
-        let rc = sqlite3_step(s)
-        if rc != SQLITE_DONE && rc != SQLITE_ROW {
-            NSLog("OneDay SQLite step error: %@ | %@", sql, String(cString: sqlite3_errmsg(handle)))
-            return false
+        let utf8 = sql as NSString
+        var cursor = utf8.utf8String
+        var isFirstStatement = true
+        while let start = cursor, start.pointee != 0 {
+            var stmt: OpaquePointer?
+            var tail: UnsafePointer<CChar>? = nil
+            let rc = sqlite3_prepare_v2(handle, start, -1, &stmt, &tail)
+            guard rc == SQLITE_OK else {
+                NSLog("OneDay SQLite prepare error: %@ | %@", sql, String(cString: sqlite3_errmsg(handle)))
+                return false
+            }
+            if let s = stmt {
+                if isFirstStatement { bind(s, bindings) }
+                let stepRc = sqlite3_step(s)
+                sqlite3_finalize(s)
+                if stepRc != SQLITE_DONE && stepRc != SQLITE_ROW {
+                    NSLog("OneDay SQLite step error: %@ | %@", sql, String(cString: sqlite3_errmsg(handle)))
+                    return false
+                }
+                isFirstStatement = false
+            }
+            guard let next = tail, next != start, next.pointee != 0 else { break }
+            cursor = next
         }
         return true
     }
@@ -270,36 +285,47 @@ final class SQLiteStore: TimelineStore {
     }
 
     private func createSchemaIfNeeded() {
-        _ = db.exec("""
-        CREATE TABLE IF NOT EXISTS segments (
-            id TEXT PRIMARY KEY NOT NULL,
-            startMillis INTEGER NOT NULL,
-            endMillis INTEGER,
-            eventId TEXT,
-            categoryName TEXT NOT NULL DEFAULT '',
-            categoryColorArgb INTEGER NOT NULL DEFAULT 0,
-            categoryIconKey TEXT NOT NULL DEFAULT '',
-            note TEXT NOT NULL DEFAULT '',
-            createdAt INTEGER NOT NULL,
-            updatedAt INTEGER NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS idx_segments_start ON segments(startMillis);
-        CREATE TABLE IF NOT EXISTS event_types (
-            id TEXT PRIMARY KEY NOT NULL,
-            name TEXT NOT NULL,
-            colorArgb INTEGER NOT NULL,
-            iconKey TEXT NOT NULL,
-            sortOrder INTEGER NOT NULL,
-            builtin INTEGER NOT NULL,
-            groupId TEXT NOT NULL DEFAULT 'other',
-            tagsCsv TEXT NOT NULL DEFAULT '',
-            hidden INTEGER NOT NULL DEFAULT 0
-        );
-        CREATE TABLE IF NOT EXISTS app_settings (
-            key TEXT PRIMARY KEY NOT NULL,
-            value TEXT NOT NULL
-        );
-        """)
+        // Executed one statement at a time: sqlite3_prepare_v2 only compiles the first
+        // statement in a batch, so multi-statement strings silently skipped event_types.
+        let statements = [
+            """
+            CREATE TABLE IF NOT EXISTS segments (
+                id TEXT PRIMARY KEY NOT NULL,
+                startMillis INTEGER NOT NULL,
+                endMillis INTEGER,
+                eventId TEXT,
+                categoryName TEXT NOT NULL DEFAULT '',
+                categoryColorArgb INTEGER NOT NULL DEFAULT 0,
+                categoryIconKey TEXT NOT NULL DEFAULT '',
+                note TEXT NOT NULL DEFAULT '',
+                createdAt INTEGER NOT NULL,
+                updatedAt INTEGER NOT NULL
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_segments_start ON segments(startMillis)",
+            """
+            CREATE TABLE IF NOT EXISTS event_types (
+                id TEXT PRIMARY KEY NOT NULL,
+                name TEXT NOT NULL,
+                colorArgb INTEGER NOT NULL,
+                iconKey TEXT NOT NULL,
+                sortOrder INTEGER NOT NULL,
+                builtin INTEGER NOT NULL,
+                groupId TEXT NOT NULL DEFAULT 'other',
+                tagsCsv TEXT NOT NULL DEFAULT '',
+                hidden INTEGER NOT NULL DEFAULT 0
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS app_settings (
+                key TEXT PRIMARY KEY NOT NULL,
+                value TEXT NOT NULL
+            )
+            """,
+        ]
+        for sql in statements where !db.exec(sql) {
+            NSLog("OneDay SQLite schema statement failed: %@", sql)
+        }
         let ver = db.query("PRAGMA user_version;").first?.int("user_version") ?? 0
         if ver < 20 { _ = db.exec("PRAGMA user_version = 20;") }
     }
@@ -359,6 +385,12 @@ final class SQLiteStore: TimelineStore {
     private func insertSegment(_ e: SegmentEntity) -> Bool {
         db.exec("""
         INSERT INTO segments (id, startMillis, endMillis, eventId, categoryName, categoryColorArgb, categoryIconKey, note, createdAt, updatedAt)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, e.bindings)
+    }
+    private func upsertSegment(_ e: SegmentEntity) -> Bool {
+        db.exec("""
+        INSERT OR REPLACE INTO segments (id, startMillis, endMillis, eventId, categoryName, categoryColorArgb, categoryIconKey, note, createdAt, updatedAt)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, e.bindings)
     }
@@ -437,7 +469,24 @@ final class SQLiteStore: TimelineStore {
                 }
                 self.putSetting(self.KEY_FAMILY_COLORS_V1, "1")
             }
-            if self.allSegments().isEmpty {
+            // Installs created before the schema fix had no event_types table, so their
+            // auto-generated mock segments carry no category. Rebuild only those blank mock
+            // rows; anything the user actually edited or created stays untouched.
+            let brokenMock = self.db.query(
+                "SELECT id FROM segments WHERE id LIKE 'mock-%' AND eventId IS NULL AND categoryName = '' AND note = ''"
+            )
+            if !brokenMock.isEmpty {
+                let editedMockIds = Set(self.db.query(
+                    "SELECT id FROM segments WHERE id LIKE 'mock-%' AND (eventId IS NOT NULL OR categoryName != '' OR note != '')"
+                ).compactMap { $0.optionalString("id") })
+                _ = self.db.exec("DELETE FROM segments WHERE id LIKE 'mock-%' AND eventId IS NULL AND categoryName = '' AND note = ''")
+                for segment in buildMockWeek(nowMillis: nowMillis, zone: zone) where !editedMockIds.contains(segment.id) {
+                    _ = self.upsertSegment(self.withCategory(
+                        self.makeSegment(id: segment.id, start: segment.startMillis, end: segment.endMillis,
+                                         eventId: segment.eventId, note: segment.note, now: nowMillis),
+                        eventId: segment.eventId))
+                }
+            } else if self.allSegments().isEmpty {
                 for segment in buildMockWeek(nowMillis: nowMillis, zone: zone) {
                     _ = self.insertSegment(self.withCategory(
                         self.makeSegment(id: segment.id, start: segment.startMillis, end: segment.endMillis,
