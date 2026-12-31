@@ -42,3 +42,61 @@ workflows:
     artifacts:
       - ios/OneDayIOS/xcodebuild.log
       - ios/OneDayIOS/build/Products/Debug-iphonesimulator/OneDay.app/**/*
+
+  # TestFlight 签名发布（手动触发；复用 Dave Music 已配置的 Apple 开发者账号与 API Key）
+  ios-testflight:
+    name: OneDay iOS TestFlight (signed)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: latest
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: online.play-together.diary
+    scripts:
+      - name: Install XcodeGen
+        script: brew install xcodegen
+      - name: Generate Xcode project
+        script: |
+          cd ios/OneDayIOS
+          xcodegen generate --spec project.yml
+      - name: Set up code signing settings
+        script: xcode-project use-profiles
+      - name: Unique build number
+        script: |
+          NEW_BUILD=$(date -u +%y%m%d%H%M)
+          echo "CURRENT_PROJECT_VERSION=$NEW_BUILD" >> $CM_ENV
+          echo "build number: $NEW_BUILD"
+      - name: Archive & export signed IPA
+        script: |
+          cd ios/OneDayIOS
+          set -o pipefail
+          xcodebuild -project OneDayIOS.xcodeproj \
+            -scheme OneDayIOS \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$CM_BUILD_DIR/ios/OneDayIOS/build/OneDay.xcarchive" \
+            CURRENT_PROJECT_VERSION="$CURRENT_PROJECT_VERSION" \
+            archive 2>&1 | tee "$CM_BUILD_DIR/ios/OneDayIOS/xcodebuild-release.log"
+          xcodebuild -exportArchive \
+            -archivePath "$CM_BUILD_DIR/ios/OneDayIOS/build/OneDay.xcarchive" \
+            -exportOptionsPlist "$HOME/export_options.plist" \
+            -exportPath "$CM_BUILD_DIR/ios/OneDayIOS/build/export" \
+            CODE_SIGNING_ALLOWED=YES
+    artifacts:
+      - ios/OneDayIOS/xcodebuild-release.log
+      - ios/OneDayIOS/build/export/*.ipa
+      - ios/OneDayIOS/build/OneDay.xcarchive/**/*
+    publishing:
+      # 复用 Dave Music 已在 Codemagic UI 连接的 App Store Connect API Key
+      # submit_to_testflight: false 表示只上传构建，不自动送外测审核
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: false
+      email:
+        recipients:
+          - jimsfriend@163.com
+        notify:
+          success: true
+          failure: true

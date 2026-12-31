@@ -6,11 +6,11 @@ plugins {
 }
 
 android {
-    namespace = "com.oneday.app"
+    namespace = "online.playtogether.diary"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.oneday.app"
+        applicationId = "online.playtogether.diary"
         minSdk = 26
         targetSdk = 35
         versionCode = 1

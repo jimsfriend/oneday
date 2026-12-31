@@ -15,8 +15,8 @@ kotlin {
 sourceSets {
     main {
         kotlin.srcDirs(
-            "../app/src/main/java/com/oneday/app/domain",
-            "../app/src/main/java/com/oneday/app/ui",
+            "../app/src/main/java/online/playtogether/diary/domain",
+            "../app/src/main/java/online/playtogether/diary/ui",
         )
     }
 }
@@ -32,7 +32,7 @@ dependencies {
 
 compose.desktop {
     application {
-        mainClass = "com.oneday.app.desktop.MainKt"
+        mainClass = "online.playtogether.diary.desktop.MainKt"
         nativeDistributions {
             targetFormats(TargetFormat.Msi)
             packageName = "OneDay"
