@@ -203,6 +203,65 @@ final class TimelineController: ObservableObject {
     }
 }
 
+/// Dashed rounded-rectangle outline (Android Stroke + PathEffect.dashPathEffect 7dp / 5dp).
+/// SwiftUI GraphicsContext.stroke has no dash parameter, so we emit short line segments
+/// along the rounded perimeter. Shared by the timeline's live chip and the edit sheet.
+func dashedRoundedRectPath(_ rect: CGRect, radius: CGFloat, dash: CGFloat, gap: CGFloat) -> Path {
+    let w = max(2, rect.width), h = max(2, rect.height)
+    let r = min(max(0, radius), min(w, h) / 2)
+    let straightW = w - 2 * r
+    let straightH = h - 2 * r
+    let arcLen = CGFloat.pi * r / 2
+    let total = 2 * straightW + 2 * straightH + 4 * arcLen
+    guard total > 0 else { return Path() }
+
+    func point(at s0: CGFloat) -> CGPoint {
+        var s = s0.truncatingRemainder(dividingBy: total)
+        if s < 0 { s += total }
+        if s < straightW { return CGPoint(x: rect.minX + r + s, y: rect.minY) }
+        s -= straightW
+        if s < arcLen {
+            let a = -Double.pi / 2 + (r > 0 ? Double(s / r) : 0)
+            return CGPoint(x: rect.maxX - r + r * CGFloat(cos(a)), y: rect.minY + r + r * CGFloat(sin(a)))
+        }
+        s -= arcLen
+        if s < straightH { return CGPoint(x: rect.maxX, y: rect.minY + r + s) }
+        s -= straightH
+        if s < arcLen {
+            let a = r > 0 ? Double(s / r) : 0
+            return CGPoint(x: rect.maxX - r + r * CGFloat(cos(a)), y: rect.maxY - r + r * CGFloat(sin(a)))
+        }
+        s -= arcLen
+        if s < straightW { return CGPoint(x: rect.maxX - r - s, y: rect.maxY) }
+        s -= straightW
+        if s < arcLen {
+            let a = Double.pi / 2 + (r > 0 ? Double(s / r) : 0)
+            return CGPoint(x: rect.minX + r + r * CGFloat(cos(a)), y: rect.maxY - r + r * CGFloat(sin(a)))
+        }
+        s -= arcLen
+        if s < straightH { return CGPoint(x: rect.minX, y: rect.maxY - r - s) }
+        s -= straightH
+        let a = Double.pi + (r > 0 ? Double(min(s, arcLen) / r) : 0)
+        return CGPoint(x: rect.minX + r + r * CGFloat(cos(a)), y: rect.minY + r + r * CGFloat(sin(a)))
+    }
+
+    var path = Path()
+    var s: CGFloat = 0
+    let step: CGFloat = 2.5
+    while s < total {
+        let e = min(s + max(1, dash), total)
+        path.move(to: point(at: s))
+        var t = s + step
+        while t < e {
+            path.addLine(to: point(at: t))
+            t += step
+        }
+        path.addLine(to: point(at: e))
+        s = e + max(1, gap)
+    }
+    return path
+}
+
 /// SwiftUI Canvas rendering of the continuous timeline (TodayTimeline / SearchRoute shared).
 struct TimelineCanvasView: View {
     @ObservedObject var state: AppState
@@ -254,174 +313,224 @@ struct TimelineCanvasView: View {
     }
 }
 
-/// UIKit gesture host: replaces SwiftUI DragGesture/@State whose updated values are not
-/// visible to consecutive onChanged frames (caused jitter / broken drag and pinch).
+/// Direct UITouch tracker: one source of truth for 1-finger pan and 2-finger pinch,
+/// mirroring Android's awaitPointerEvent loop. UIPinchGestureRecognizer.scale combined
+/// with a simultaneous UIPanGestureRecognizer delivered inconsistent centroid / scale
+/// frames when fingers landed or lifted, which caused occasional jumps during pinch.
 private struct TimelineGestureHost: UIViewRepresentable {
     @ObservedObject var controller: TimelineController
     let clips: () -> [DayClip]
     let onTap: (DayClip) -> Void
     let onLongPress: (DayClip) -> Void
 
-    func makeCoordinator() -> Coordinator {
-        Coordinator(controller: controller, clips: clips, onTap: onTap, onLongPress: onLongPress)
-    }
-
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView()
-        view.backgroundColor = .clear
-        view.isUserInteractionEnabled = true
-        let c = context.coordinator
-
-        let pan = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.handlePan(_:)))
-        pan.minimumNumberOfTouches = 1
-        pan.maximumNumberOfTouches = 1
-        pan.delegate = c
-        view.addGestureRecognizer(pan)
-        c.pan = pan
-
-        let pinch = UIPinchGestureRecognizer(target: c, action: #selector(Coordinator.handlePinch(_:)))
-        pinch.delegate = c
-        view.addGestureRecognizer(pinch)
-        c.pinch = pinch
-
-        let tap = UITapGestureRecognizer(target: c, action: #selector(Coordinator.handleTap(_:)))
-        tap.delegate = c
-        view.addGestureRecognizer(tap)
-        c.tap = tap
-
-        let long = UILongPressGestureRecognizer(target: c, action: #selector(Coordinator.handleLongPress(_:)))
-        long.minimumPressDuration = 0.45
-        long.allowableMovement = 8
-        long.delegate = c
-        view.addGestureRecognizer(long)
-        c.longPress = long
-
+    func makeUIView(context: Context) -> TimelineTouchView {
+        let view = TimelineTouchView()
+        view.controller = controller
+        view.clips = clips
+        view.onTap = onTap
+        view.onLongPress = onLongPress
         return view
     }
 
-    func updateUIView(_ uiView: UIView, context: Context) {
-        context.coordinator.controller = controller
-        context.coordinator.clips = clips
-        context.coordinator.onTap = onTap
-        context.coordinator.onLongPress = onLongPress
+    func updateUIView(_ uiView: TimelineTouchView, context: Context) {
+        uiView.controller = controller
+        uiView.clips = clips
+        uiView.onTap = onTap
+        uiView.onLongPress = onLongPress
+    }
+}
+
+@MainActor
+private final class TimelineTouchView: UIView {
+    weak var controller: TimelineController?
+    var clips: () -> [DayClip] = { [] }
+    var onTap: (DayClip) -> Void = { _ in }
+    var onLongPress: (DayClip) -> Void = { _ in }
+
+    private var points: [Int: CGPoint] = [:]
+    private var lastCentroid: CGPoint = .zero
+    private var lastSpan: CGFloat = 1
+    private var lastSingle: CGPoint = .zero
+    private var lastMoveTime = Date()
+    private var lastVelocityY: CGFloat = 0
+    private var downPoint: CGPoint = .zero
+    private var skipSingleRebase = false
+    private var panning = false
+    private var pinching = false
+    private var longPressFired = false
+    private var longPressTimer: Timer?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isUserInteractionEnabled = true
+        isMultipleTouchEnabled = true
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    private func centerAndSpan() -> (CGPoint, CGFloat) {
+        let coords = Array(points.values)
+        guard !coords.isEmpty else { return (.zero, 1) }
+        var cx: CGFloat = 0, cy: CGFloat = 0
+        for p in coords { cx += p.x; cy += p.y }
+        let centroid = CGPoint(x: cx / CGFloat(coords.count), y: cy / CGFloat(coords.count))
+        var span: CGFloat = 1
+        if coords.count >= 2 {
+            for i in 0..<coords.count {
+                for j in (i + 1)..<coords.count {
+                    let dx = Double(coords[i].x - coords[j].x)
+                    let dy = Double(coords[i].y - coords[j].y)
+                    span = max(span, CGFloat(hypot(dx, dy)))
+                }
+            }
+        }
+        return (centroid, span)
     }
 
-    @MainActor
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        var controller: TimelineController
-        var clips: () -> [DayClip]
-        var onTap: (DayClip) -> Void
-        var onLongPress: (DayClip) -> Void
-        weak var pan: UIPanGestureRecognizer?
-        weak var pinch: UIPinchGestureRecognizer?
-        weak var tap: UITapGestureRecognizer?
-        weak var longPress: UILongPressGestureRecognizer?
-        private var lastPanY: CGFloat = 0
-        private var lastPinchCentroid: CGPoint = .zero
-        private var lastPinchScale: CGFloat = 1
-        private var pinchActive = false
-        private var rebasePanAfterPinch = false
-        private var longPressed = false
-        private var panned = false
-
-        init(controller: TimelineController, clips: @escaping () -> [DayClip],
-             onTap: @escaping (DayClip) -> Void, onLongPress: @escaping (DayClip) -> Void) {
-            self.controller = controller
-            self.clips = clips
-            self.onTap = onTap
-            self.onLongPress = onLongPress
+    private func scheduleLongPress() {
+        cancelLongPress()
+        let timer = Timer(timeInterval: 0.45, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self = self, !self.panning, !self.pinching,
+                      self.points.count == 1, !self.longPressFired else { return }
+                self.longPressFired = true
+                self.panning = true
+                if let hit = self.hitClip(at: self.downPoint) { self.onLongPress(hit) }
+            }
         }
+        RunLoop.main.add(timer, forMode: .common)
+        longPressTimer = timer
+    }
 
-        func gestureRecognizer(_ g: UIGestureRecognizer,
-                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-            true
+    private func cancelLongPress() {
+        longPressTimer?.invalidate()
+        longPressTimer = nil
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let controller = controller else { return }
+        controller.cancelMotion()
+        for t in touches { points[t.hash] = t.location(in: self) }
+        if points.count == 1, let p = points.values.first {
+            downPoint = p
+            lastSingle = p
+            lastMoveTime = Date()
+            lastVelocityY = 0
+            panning = false
+            pinching = false
+            longPressFired = false
+            skipSingleRebase = false
+            scheduleLongPress()
+        } else if points.count >= 2 {
+            // Rebase the two-finger centroid and span at the exact frame the second finger lands.
+            cancelLongPress()
+            let (c, s) = centerAndSpan()
+            lastCentroid = c
+            lastSpan = max(1, s)
+            lastSingle = c
+            lastMoveTime = Date()
+            panning = true
+            pinching = true
+            skipSingleRebase = true
         }
+    }
 
-        @objc func handlePan(_ g: UIPanGestureRecognizer) {
-            guard let view = g.view else { return }
-            let y = g.translation(in: view).y
-            switch g.state {
-            case .began:
-                lastPanY = y
-                panned = false
-            case .changed:
-                // Android rebaseSingleAfterPinch: when the second finger lifts, the surviving
-                // finger jumps from the two-finger centroid to its own position. Skip that first
-                // delta instead of shoving the whole timeline.
-                if rebasePanAfterPinch {
-                    lastPanY = y
-                    rebasePanAfterPinch = false
-                    return
-                }
-                guard !pinchActive else { lastPanY = y; return }
-                let dy = y - lastPanY
-                lastPanY = y
-                // Android detectTapGestures uses a touch slop (~8dp). A 0.1pt threshold
-                // turned every tap's micro-jitter into a pan and swallowed the tap.
-                if !panned && abs(y) <= 6 { break }
-                panned = true
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let controller = controller else { return }
+        for t in touches { points[t.hash] = t.location(in: self) }
+        let now = Date()
+        if points.count >= 2 {
+            let (centroid, span) = centerAndSpan()
+            let safeSpan = max(1, span)
+            // Same focal-point invariant as Android TimelineController.onPinch:
+            // previous-frame centroid + this-frame zoom / centroid delta.
+            let zoom = safeSpan / max(1, lastSpan)
+            controller.onPinch(anchorCentroid: lastCentroid,
+                               panY: centroid.y - lastCentroid.y,
+                               zoom: zoom)
+            lastCentroid = centroid
+            lastSpan = safeSpan
+            lastSingle = centroid
+            lastMoveTime = now
+            panning = true
+            pinching = true
+            cancelLongPress()
+        } else if points.count == 1, let p = points.values.first {
+            if skipSingleRebase {
+                // A finger lifted from the pinch: the surviving finger jumps from the old
+                // two-finger centroid to its own position. Skip that first delta.
+                skipSingleRebase = false
+                lastSingle = p
+                lastMoveTime = now
+                lastVelocityY = 0
+                return
+            }
+            let dy = p.y - lastSingle.y
+            lastSingle = p
+            if !panning && CGFloat(hypot(Double(p.x - downPoint.x), Double(p.y - downPoint.y))) > 6 {
+                panning = true
+                cancelLongPress()
+            }
+            if panning {
                 controller.panByPixels(Float(dy))
-            case .ended, .cancelled:
-                let vy = Float(g.velocity(in: view).y)
-                if panned && !pinchActive { controller.fling(velocityY: vy) }
-            default: break
+                let dt = max(0.008, now.timeIntervalSince(lastMoveTime))
+                lastVelocityY = lastVelocityY * 0.6 + (dy / dt) * 0.4
+                lastMoveTime = now
             }
         }
+    }
 
-        @objc func handlePinch(_ g: UIPinchGestureRecognizer) {
-            guard let view = g.view else { return }
-            switch g.state {
-            case .began:
-                controller.cancelMotion()
-                pinchActive = true
-                lastPinchCentroid = g.location(in: view)
-                lastPinchScale = max(0.001, g.scale)
-            case .changed:
-                let centroid = g.location(in: view)
-                let panY = centroid.y - lastPinchCentroid.y
-                let factor = g.scale / lastPinchScale
-                controller.onPinch(anchorCentroid: lastPinchCentroid, panY: panY, zoom: factor)
-                lastPinchCentroid = centroid
-                lastPinchScale = max(0.001, g.scale)
-            case .ended, .cancelled:
-                pinchActive = false
-                rebasePanAfterPinch = true
-            default: break
-            }
+    private func finishTouches(_ touches: Set<UITouch>, cancelled: Bool) {
+        for t in touches { points.removeValue(forKey: t.hash) }
+        cancelLongPress()
+        if points.count == 1, let p = points.values.first {
+            // Second finger lifted: rebase the surviving finger before any further pan.
+            skipSingleRebase = true
+            lastSingle = p
+            lastMoveTime = Date()
+            lastVelocityY = 0
+            return
         }
-
-        private func hitClip(at point: CGPoint) -> DayClip? {
-            clips().first { clip in
-                let y1 = CGFloat(controller.yForMillis(clip.visibleStart))
-                let y2 = CGFloat(controller.yForMillis(clip.visibleEnd))
-                let height = y2 - y1
-                let isBlank = isVirtualGap(clip.segment.id) || clip.segment.isPendingEdit
-                let hitHalf: CGFloat = isBlank || isVirtualFuture(clip.segment.id) ? 20 : 1
-                let top = height >= hitHalf * 2 ? y1 : (y1 + y2) / 2 - hitHalf
-                let bottom = height >= hitHalf * 2 ? y2 : (y1 + y2) / 2 + hitHalf
-                return point.y >= top && point.y <= bottom &&
-                       point.x >= CGFloat(controller.chipLeftPx) - 4
-            }
+        if points.count >= 2 {
+            let (c, s) = centerAndSpan()
+            lastCentroid = c
+            lastSpan = max(1, s)
+            return
         }
-
-        @objc func handleTap(_ g: UITapGestureRecognizer) {
-            guard g.state == .ended, let view = g.view else { return }
-            let wasPanned = panned
-            panned = false
-            guard !pinchActive, !longPressed, !wasPanned else { return }
-            if let hit = hitClip(at: g.location(in: view)) { onTap(hit) }
+        guard points.isEmpty else { return }
+        if !cancelled && !longPressFired && !panning && !pinching {
+            if let hit = hitClip(at: downPoint) { onTap(hit) }
+        } else if !cancelled && panning && !pinching {
+            let elapsed = Date().timeIntervalSince(lastMoveTime)
+            controller?.fling(velocityY: Float(elapsed > 0.12 ? 0 : lastVelocityY))
         }
+        panning = false
+        pinching = false
+        longPressFired = false
+        skipSingleRebase = false
+        lastVelocityY = 0
+    }
 
-        @objc func handleLongPress(_ g: UILongPressGestureRecognizer) {
-            guard !pinchActive, let view = g.view else { return }
-            switch g.state {
-            case .began:
-                longPressed = true
-                if let hit = hitClip(at: g.location(in: view)) { onLongPress(hit) }
-            case .ended, .cancelled:
-                longPressed = false
-            default: break
-            }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        finishTouches(touches, cancelled: false)
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        finishTouches(touches, cancelled: true)
+    }
+
+    private func hitClip(at point: CGPoint) -> DayClip? {
+        guard let controller = controller else { return nil }
+        return clips().first { clip in
+            let y1 = CGFloat(controller.yForMillis(clip.visibleStart))
+            let y2 = CGFloat(controller.yForMillis(clip.visibleEnd))
+            let height = y2 - y1
+            let isBlank = isVirtualGap(clip.segment.id) || clip.segment.isPendingEdit
+            let hitHalf: CGFloat = isBlank || isVirtualFuture(clip.segment.id) ? 20 : 1
+            let top = height >= hitHalf * 2 ? y1 : (y1 + y2) / 2 - hitHalf
+            let bottom = height >= hitHalf * 2 ? y2 : (y1 + y2) / 2 + hitHalf
+            return point.y >= top && point.y <= bottom &&
+                   point.x >= CGFloat(controller.chipLeftPx) - 4
         }
     }
 }
@@ -577,7 +686,10 @@ private struct TimelineDrawView: View {
                     let bodyRect = rect.insetBy(dx: 0, dy: min(0.8, max(0, (rect.height - 0.2) / 2)))
                     let path = Path(roundedRect: bodyRect, cornerRadius: min(13, bodyRect.height / 2))
                     context.fill(path, with: .color(OneDayColors.undefinedFill.opacity(0.38)))
-                    let dashPath = dashedRectPath(bodyRect.insetBy(dx: 0.6, dy: 0.6), dash: 6, gap: 5)
+                    let dashPath = dashedRoundedRectPath(
+                        bodyRect.insetBy(dx: 0.6, dy: 0.6),
+                        radius: max(0, min(13, bodyRect.height / 2) - 0.6),
+                        dash: 6, gap: 5)
                     context.stroke(dashPath, with: .color(OneDayColors.undefinedBorder.opacity(0.78)),
                                    lineWidth: 1.1)
                     if isSelected {
@@ -619,12 +731,19 @@ private struct TimelineDrawView: View {
 
                 let path = Path(roundedRect: rect, cornerRadius: 10)
                 context.fill(path, with: .color(fill))
-                let strokeColor: Color = isSelected ? OneDayColors.selection :
-                    (isHit ? (searchTokens.isEmpty ? OneDayColors.primary : OneDayColors.sun) :
-                        (seg.isLive ? OneDayColors.liveBorder : .clear))
-                if strokeColor != .clear {
-                    context.stroke(path, with: .color(strokeColor),
-                                   lineWidth: isSelected || isHit ? 2 : 1)
+                if isSelected || isHit {
+                    let strokeColor: Color = isSelected ? OneDayColors.selection :
+                        (searchTokens.isEmpty ? OneDayColors.primary : OneDayColors.sun)
+                    context.stroke(path, with: .color(strokeColor), lineWidth: 2)
+                } else if seg.isLive && !isDimmed {
+                    // Android live chip: 2dp dashed LiveBorder (7dp / 5dp), inset 1.1dp.
+                    let pulse = (sin(Double(nowMillis) / 1000.0 * 2.0 * .pi / 1.6) + 1.0) / 2.0
+                    let dashRect = rect.insetBy(dx: 1.1, dy: 1.1)
+                    let dashPath = dashedRoundedRectPath(dashRect, radius: max(0, 10 - 1.1),
+                                                         dash: 7, gap: 5)
+                    context.stroke(dashPath,
+                                   with: .color(OneDayColors.liveBorder.opacity(0.72 + pulse * 0.28)),
+                                   lineWidth: 2)
                 }
 
                 // Chip content when tall enough
@@ -699,27 +818,3 @@ extension GraphicsContext {
     }
 }
 
-/// Dashed rectangle outline (Android PathEffect.dashPathEffect 6dp / 5dp), built from
-/// plain line segments because SwiftUI GraphicsContext.stroke has no dash parameter.
-private func dashedRectPath(_ rect: CGRect, dash: CGFloat, gap: CGFloat) -> Path {
-    var path = Path()
-    let edges = [
-        (CGPoint(x: rect.minX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.minY)),
-        (CGPoint(x: rect.maxX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.maxY)),
-        (CGPoint(x: rect.maxX, y: rect.maxY), CGPoint(x: rect.minX, y: rect.maxY)),
-        (CGPoint(x: rect.minX, y: rect.maxY), CGPoint(x: rect.minX, y: rect.minY)),
-    ]
-    for (a, b) in edges {
-        let dx = b.x - a.x, dy = b.y - a.y
-        let len = hypot(dx, dy)
-        guard len > 0 else { continue }
-        var t: CGFloat = 0
-        while t < len {
-            let end = min(t + dash, len)
-            path.move(to: CGPoint(x: a.x + dx * (t / len), y: a.y + dy * (t / len)))
-            path.addLine(to: CGPoint(x: a.x + dx * (end / len), y: a.y + dy * (end / len)))
-            t += dash + gap
-        }
-    }
-    return path
-}

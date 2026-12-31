@@ -85,6 +85,7 @@ struct ClipFormSheet: View {
             endMillis: $endMillis,
             originalStart: editor.startMillis,
             originalEnd: editor.endMillis,
+            frozenEnd: editor.endMillis ?? editor.openedAt,
             live: editor.endMillis == nil,
             onClose: { state.closeEditor(); dismiss() },
             onSave: {
@@ -121,6 +122,7 @@ struct AddClipSheet: View {
             endMillis: $endMillis,
             originalStart: draft.startMillis,
             originalEnd: draft.endMillis,
+            frozenEnd: draft.endMillis,
             live: false,
             onClose: { state.cancelAddClip(); dismiss() },
             onSave: {
@@ -140,6 +142,7 @@ private struct ClipFormContent: View {
     @Binding var endMillis: Int64?
     let originalStart: Int64
     let originalEnd: Int64?
+    let frozenEnd: Int64
     let live: Bool
     let onClose: () -> Void
     let onSave: () -> Void
@@ -149,7 +152,7 @@ private struct ClipFormContent: View {
     @State private var activeHandle: Int? = nil
 
     private var duration: Int64 {
-        (endMillis ?? state.nowMillis) - startMillis
+        (endMillis ?? frozenEnd) - startMillis
     }
 
     var body: some View {
@@ -211,7 +214,7 @@ private struct ClipFormContent: View {
                             HStack {
                                 Text(formatHm(startMillis, state.zone))
                                 Spacer()
-                                Text(live ? "进行中" : formatHm(endMillis ?? state.nowMillis, state.zone))
+                                Text(live ? "进行中" : formatHm(endMillis ?? frozenEnd, state.zone))
                             }
                             .font(.system(size: 12, weight: .bold))
                             .foregroundStyle(OneDayColors.ink)
@@ -220,13 +223,15 @@ private struct ClipFormContent: View {
                         RangeTrack(
                             startMillis: $startMillis,
                             endMillis: $endMillis,
-                            originalStart: originalStart,
-                            originalEnd: originalEnd,
+                            baseStart: originalStart,
+                            baseEnd: frozenEnd,
                             live: live,
                             color: selectedId.flatMap { id in
                                 state.timeline.events.first { $0.id == id }.map { Color(argb: $0.colorArgb) }
-                            } ?? OneDayColors.undefinedBorder,
-                            nowMillis: state.nowMillis,
+                            },
+                            title: selectedId.flatMap { id in
+                                state.timeline.events.first { $0.id == id }?.name
+                            },
                             dragging: $dragging,
                             activeHandle: $activeHandle
                         )
@@ -234,7 +239,7 @@ private struct ClipFormContent: View {
                         HStack {
                             Text(formatHm(originalStart, state.zone))
                             Spacer()
-                            Text(live ? "进行中" : formatHm(originalEnd ?? state.nowMillis, state.zone))
+                            Text(live ? "进行中" : formatHm(originalEnd ?? frozenEnd, state.zone))
                         }
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(OneDayColors.muted)
@@ -265,73 +270,90 @@ private struct ClipFormContent: View {
     }
 }
 
-/// 46pt RangeTrack: fixed time base + two Android-style grips, 1:1 draggable.
+/// 46pt RangeTrack: Android ClipFormSheet semantics — the chosen chip fills the entire
+/// original [baseStart, baseEnd] span on open, with both grips at the two extreme ends.
+/// Dragging either grip inward shrinks the chip; the freed time on both sides becomes
+/// two "待编辑" chips on save (three chips total). Base is frozen at open so a live
+/// chip's end never drifts with the clock while editing.
 private struct RangeTrack: View {
     let baseStart: Int64
     let baseEnd: Int64
     @Binding var startMillis: Int64
     @Binding var endMillis: Int64?
-    let originalStart: Int64
-    let originalEnd: Int64?
     let live: Bool
-    let color: Color
-    let nowMillis: Int64
+    let color: Color?
+    let title: String?
     @Binding var dragging: Bool
     @Binding var activeHandle: Int?
-
-    init(startMillis: Binding<Int64>, endMillis: Binding<Int64?>,
-         originalStart: Int64, originalEnd: Int64?, live: Bool, color: Color,
-         nowMillis: Int64, dragging: Binding<Bool>, activeHandle: Binding<Int?>) {
-        self._startMillis = startMillis
-        self._endMillis = endMillis
-        self.originalStart = originalStart
-        self.originalEnd = originalEnd
-        self.live = live
-        self.color = color
-        self.nowMillis = nowMillis
-        self._dragging = dragging
-        self._activeHandle = activeHandle
-        let origEnd = originalEnd ?? originalStart
-        // Fixed from construction, not .onAppear: before onAppear total was 1 and both
-        // handles were placed at epoch-scale x, so one side could be laid out off-screen.
-        self.baseStart = min(originalStart, startMillis.wrappedValue) - MINUTE_MS * 30
-        self.baseEnd = max(origEnd, endMillis.wrappedValue ?? nowMillis) + MINUTE_MS * 30
-    }
 
     private var total: Int64 { max(1, baseEnd - baseStart) }
 
     var body: some View {
         GeometryReader { geo in
             let width = max(1, geo.size.width)
+            let curEnd = endMillis ?? baseEnd
             let sFrac = CGFloat(Double(startMillis - baseStart) / Double(total))
-            let eFrac = CGFloat(Double((endMillis ?? nowMillis) - baseStart) / Double(total))
+            let eFrac = CGFloat(Double(curEnd - baseStart) / Double(total))
             let x1 = (sFrac * width).clamped(to: 0...width)
             let x2 = max(x1 + 2, eFrac * width).clamped(to: 0...width)
+            let fill = color ?? (live ? OneDayColors.liveFill : OneDayColors.undefinedFill.opacity(0.55))
+            let startMin = baseStart
+            let startMax = max(baseStart, curEnd - MIN_SEGMENT_DURATION_MS)
+            let endMin = min(baseEnd, max(baseStart, startMillis + MIN_SEGMENT_DURATION_MS))
+            let endMax = baseEnd
 
             ZStack(alignment: .leading) {
                 RoundedRectangle(cornerRadius: 12).fill(OneDayColors.field).frame(height: 46)
-                RoundedRectangle(cornerRadius: 11).fill(color)
-                    .frame(width: max(2, x2 - x1), height: 46)
-                    .offset(x: x1)
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 11).fill(fill)
+                    if color == nil {
+                        // Android RangeTrack: 2dp dashed LiveBorder for live, 1.4dp dashed
+                        // UndefinedBorder for an unselected chip (7dp / 5dp dashes).
+                        let stroke = live ? OneDayColors.liveBorder : OneDayColors.undefinedBorder
+                        let lineW: CGFloat = live ? 2 : 1.4
+                        dashedRoundedRectPath(
+                            CGRect(x: 1, y: 1, width: max(2, (x2 - x1) - 2), height: 44),
+                            radius: 10, dash: 7, gap: 5
+                        )
+                        .stroke(stroke, lineWidth: lineW)
+                    }
+                    if x2 - x1 >= 48, let label = chipLabel {
+                        Text(label)
+                            .font(.system(size: 11.5, weight: .heavy))
+                            .foregroundStyle(chipInk)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                    }
+                }
+                .frame(width: max(2, x2 - x1), height: 46)
+                .offset(x: x1)
+
                 RangeHandle(isStart: true, width: width, total: total,
-                            value: $startMillis,
-                            limit: { max(min((endMillis ?? nowMillis) - MIN_SEGMENT_DURATION_MS, baseEnd), baseStart) },
+                            value: $startMillis, minValue: startMin, maxValue: startMax,
                             dragging: $dragging, activeHandle: $activeHandle)
                     .frame(width: 28, height: 46)
                     .offset(x: x1 - 14)
-                if !live {
-                    RangeHandle(isStart: false, width: width, total: total,
-                                value: Binding(
-                                    get: { endMillis ?? nowMillis },
-                                    set: { endMillis = $0 }),
-                                limit: { min(max(startMillis + MIN_SEGMENT_DURATION_MS, baseStart), baseEnd) },
-                                dragging: $dragging, activeHandle: $activeHandle)
-                        .frame(width: 28, height: 46)
-                        .offset(x: x2 - 14)
-                }
+                RangeHandle(isStart: false, width: width, total: total,
+                            value: Binding(
+                                get: { endMillis ?? baseEnd },
+                                set: { endMillis = $0 }),
+                            minValue: endMin, maxValue: endMax,
+                            dragging: $dragging, activeHandle: $activeHandle)
+                    .frame(width: 28, height: 46)
+                    .offset(x: x2 - 14)
             }
         }
         .frame(height: 46)
+    }
+
+    private var chipLabel: String? {
+        if let title = title { return title }
+        return live ? "进行中" : "待编辑"
+    }
+
+    private var chipInk: Color {
+        if color != nil { return .white }
+        return live ? OneDayColors.liveText : OneDayColors.undefinedText
     }
 }
 
@@ -343,7 +365,8 @@ private struct RangeHandle: UIViewRepresentable {
     let width: CGFloat
     let total: Int64
     @Binding var value: Int64
-    let limit: () -> Int64
+    let minValue: Int64
+    let maxValue: Int64
     @Binding var dragging: Bool
     @Binding var activeHandle: Int?
 
@@ -404,11 +427,9 @@ private struct RangeHandle: UIViewRepresentable {
                 let dx = tx - lastX
                 lastX = tx
                 let deltaMs = Int64(Double(dx / parent.width) * Double(parent.total))
-                let cand = parent.value + deltaMs
-                let bound = parent.limit()
-                parent.value = parent.isStart ? min(cand, bound) : max(cand, bound)
+                // 1:1 drag, clamped to the original span — no minute snapping on release.
+                parent.value = (parent.value + deltaMs).clamped(to: parent.minValue...parent.maxValue)
             case .ended, .cancelled:
-                parent.value = floorToMinute(parent.value)
                 parent.dragging = false
                 parent.activeHandle = nil
             default: break

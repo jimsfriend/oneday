@@ -178,13 +178,12 @@ final class AppState: ObservableObject {
         if let (s, e) = ed.syntheticRange {
             error = store.insertDaySegment(startMillis: s, endMillis: e, eventId: eventId,
                                            note: note, nowMillis: ed.openedAt)
-        } else if ed.endMillis == nil {
+        } else {
+            // Android saveEditedClips always routes through editClipRange: shrinking a chip
+            // stores the freed time on both sides as "待编辑" fringes (three chips total),
+            // never stretching neighbouring segments.
             error = store.editClipRange(segmentId: ed.segmentIds[0], eventId: eventId, note: note,
                                         newStart: newStart, newEnd: newEnd, nowMillis: ed.openedAt)
-        } else {
-            error = store.editSegment(segmentId: ed.segmentIds[0], eventId: eventId, note: note,
-                                      newStart: newStart, newEnd: newEnd,
-                                      nowMillis: ed.openedAt, zone: zone)
         }
         editorSaving = false
         if let error = error {

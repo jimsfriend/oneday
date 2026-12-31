@@ -693,57 +693,6 @@ final class SQLiteStore: TimelineStore {
         return nil
     }
 
-    func editSegment(segmentId: String, eventId: String?, note: String,
-                     newStart: Int64, newEnd: Int64?, nowMillis: Int64, zone: TimeZone) -> String? {
-        var error: String? = nil
-        let ok = db.transaction {
-            if let err = validateRecordedContent(eventId, note) { error = err; return false }
-            let segments = self.allSegments()
-            guard let idx = segments.firstIndex(where: { $0.id == segmentId }) else { error = "时间段不存在"; return false }
-            let original = segments[idx]
-            let live = original.endMillis == nil
-            let timeChanged = newStart != original.startMillis || (!live && newEnd != original.endMillis)
-            if timeChanged {
-                if let err = validateTimeEdit(segments.map { $0.domain }, segmentId: segmentId,
-                                              newStart: newStart, newEnd: live ? nil : newEnd,
-                                              nowMillis: nowMillis, zone: zone) {
-                    error = err; return false
-                }
-            }
-            var updated = original
-            updated.updatedAt = nowMillis
-            let (timePrevious, timeNext) = timeNeighbors(segments.map { $0.domain }, segmentId: segmentId)
-            if newStart != original.startMillis {
-                guard let prevDomain = timePrevious,
-                      let prev = segments.first(where: { $0.id == prevDomain.id }) else {
-                    error = "这是时间轴起点，开始时间不可修改"; return false
-                }
-                if prev.endMillis == original.startMillis {
-                    var p = prev; p.endMillis = newStart; p.updatedAt = nowMillis
-                    guard self.updateSegment(p) else { error = "保存失败"; return false }
-                }
-                updated.startMillis = newStart
-            }
-            if !live, let ne = newEnd, ne != original.endMillis {
-                guard let nextDomain = timeNext,
-                      let next = segments.first(where: { $0.id == nextDomain.id }) else {
-                    error = "找不到后一时间段"; return false
-                }
-                if next.startMillis == original.endMillis {
-                    var n = next; n.startMillis = ne; n.updatedAt = nowMillis
-                    guard self.updateSegment(n) else { error = "保存失败"; return false }
-                }
-                updated.endMillis = ne
-            }
-            updated.note = note.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard self.updateSegment(self.withCategory(updated, eventId: eventId)) else { error = "保存失败"; return false }
-            return true
-        }
-        if !ok { return error ?? "保存失败" }
-        publish()
-        return nil
-    }
-
     @discardableResult
     func mergeSegments(ids: [String], sourceId: String?, nowMillis: Int64) -> Bool {
         let ok = db.transaction {

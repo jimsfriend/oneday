@@ -313,36 +313,6 @@ func applyBoundaryDrag(_ segments: [TimeSegment], drag: BoundaryDrag?, nowMillis
     return out
 }
 
-func timeNeighbors(_ segments: [TimeSegment], segmentId: String) -> (TimeSegment?, TimeSegment?) {
-    let sorted = segments.sorted { $0.startMillis < $1.startMillis }
-    guard let index = sorted.firstIndex(where: { $0.id == segmentId }) else { return (nil, nil) }
-    let prev = index > 0 ? sorted[index - 1] : nil
-    let next = index + 1 < sorted.count ? sorted[index + 1] : nil
-    return (prev, next)
-}
-
-func validateTimeEdit(_ segments: [TimeSegment], segmentId: String, newStart: Int64,
-                      newEnd: Int64?, nowMillis: Int64, zone: TimeZone) -> String? {
-    guard let segment = segments.first(where: { $0.id == segmentId }) else { return "时间段不存在" }
-    let live = segment.endMillis == nil
-    let (previous, next) = timeNeighbors(segments, segmentId: segmentId)
-    guard let end = live ? nowMillis : newEnd else { return "请选择结束时间" }
-    if newStart >= end { return "开始时间必须早于结束时间" }
-    if end - newStart < MIN_SEGMENT_DURATION_MS { return "每个时间段不能为空" }
-    if previous == nil {
-        if newStart != segment.startMillis { return "这是时间轴起点，开始时间不可修改" }
-    } else {
-        let earliest = previous!.startMillis + MIN_SEGMENT_DURATION_MS
-        if newStart < earliest { return "开始时间太早：前一段不能为空（最早 \(formatHm(earliest, zone))）" }
-    }
-    if !live {
-        guard next != nil else { return "找不到后一时间段" }
-        let latest = next!.endOr(nowMillis) - MIN_SEGMENT_DURATION_MS
-        if end > latest { return "结束时间太晚：后一段不能为空（最晚 \(formatHm(latest, zone))）" }
-    }
-    return nil
-}
-
 struct CreateClipPlan {
     var liveToDeleteId: String? = nil
     var liveToClose: TimeSegment? = nil

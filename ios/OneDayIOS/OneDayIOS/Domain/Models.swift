@@ -181,9 +181,6 @@ protocol TimelineStore: AnyObject {
     @discardableResult
     func splitSegment(segmentId: String, at: Int64, newId: String, nowMillis: Int64) -> Bool
 
-    func editSegment(segmentId: String, eventId: String?, note: String,
-                     newStart: Int64, newEnd: Int64?, nowMillis: Int64, zone: TimeZone) -> String?
-
     func editClipRange(segmentId: String, eventId: String?, note: String,
                        newStart: Int64, newEnd: Int64?, nowMillis: Int64) -> String?
 
