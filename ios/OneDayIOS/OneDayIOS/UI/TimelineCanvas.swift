@@ -441,7 +441,7 @@ private struct TimelineDrawView: View {
                     context.stroke(Path { p in
                         p.move(to: CGPoint(x: CGFloat(railX - tickW), y: CGFloat(y)))
                         p.addLine(to: CGPoint(x: CGFloat(railX), y: CGFloat(y)))
-                    }, with: .color(lineColor), lineWidth: lineW)
+                    }, with: .color(lineColor), lineWidth: CGFloat(lineW))
                     if labeled {
                         let label: String
                         let ink: Color
