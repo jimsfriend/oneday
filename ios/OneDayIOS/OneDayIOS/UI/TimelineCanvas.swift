@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import Combine
 
 /// Port of TimelineController.kt: spacing-driven ticks, 12 zoom stops, focal-point pinch zoom.
 @MainActor
@@ -23,6 +24,7 @@ final class TimelineController: ObservableObject {
     var currentNowMillis: Int64 = 0
     var currentNowMinute: Float = 0
     private var initialized = false
+    private var motionCancellable: AnyCancellable?
 
     var verticalInsetPx: Float { 14 }
     var railWidthPx: Float { 92 }
@@ -82,17 +84,41 @@ final class TimelineController: ObservableObject {
         nowVisible = y >= verticalInsetPx + 2 && y <= Float(viewportSize.height) - verticalInsetPx - 2
     }
 
+    /// Stops any running fling / goToNow animation. Android cancels flingJob at the start of
+    /// every gesture; without this, an implicit SwiftUI animation keeps writing scrollY and
+    /// fights the fingers, producing sudden position jumps.
+    func cancelMotion() {
+        motionCancellable?.cancel()
+        motionCancellable = nil
+    }
+
+    private func animateScroll(to target: Float, duration: TimeInterval) {
+        cancelMotion()
+        let from = scrollY
+        let start = Date()
+        motionCancellable = Timer.publish(every: 1.0 / 60.0, on: .main, in: .common)
+            .autoconnect()
+            .sink { [weak self] now in
+                guard let self = self else { return }
+                let p = min(1, now.timeIntervalSince(start) / duration)
+                let eased = 1 - pow(1 - p, 3)
+                self.scrollY = from + (target - from) * Float(eased)
+                self.updateNowVisibility()
+                if p >= 1 { self.cancelMotion() }
+            }
+    }
+
     func goToNow(_ nowMillis: Int64) {
         syncNow(nowMillis)
         isFollowing = true
         let target = Float(viewportSize.height) * 0.68
         let dest = currentNowMinute * pxPerMinute - (target - verticalInsetPx)
-        withAnimation(.easeOut(duration: 0.28)) { scrollY = dest }
+        animateScroll(to: dest, duration: 0.28)
     }
 
     func autoFollow(_ nowMillis: Int64) {
         syncNow(nowMillis)
-        guard isFollowing, pxPerMinute > stops.first! + 0.01 else { return }
+        guard isFollowing, motionCancellable == nil, pxPerMinute > stops.first! + 0.01 else { return }
         let limit = Float(viewportSize.height) - verticalInsetPx - 10
         let y = yForMinute(currentNowMinute)
         if y > limit { scrollY += y - limit; updateNowVisibility() }
@@ -101,22 +127,26 @@ final class TimelineController: ObservableObject {
     /// Unbounded pan, matching Android TimelineController.panByPixels.
     func panByPixels(_ dy: Float) {
         guard initialized, pxPerMinute > 0 else { return }
+        cancelMotion()
         isFollowing = false
         scrollY -= dy
         updateNowVisibility()
     }
 
-    /// Focal-point invariant: the instant under [centroid] stays under the fingers while
-    /// both pinching and panning. Matches Android TimelineController.onPinch.
-    func onPinch(centroid: CGPoint, panY: CGFloat, zoom: CGFloat) {
+    /// Focal-point invariant matching Android TimelineController.onPinch:
+    /// [anchorCentroid] is the CENTROID OF THE PREVIOUS FRAME (Compose calculateCentroid(useCurrent=false))
+    /// and [panY] is this frame's centroid delta. Using the current centroid here as well would
+    /// subtract panY twice and make the content drift/jump continuously during pinch.
+    func onPinch(anchorCentroid: CGPoint, panY: CGFloat, zoom: CGFloat) {
         guard initialized, pxPerMinute > 0, zoom > 0 else { return }
+        cancelMotion()
         isFollowing = false
         let oldScale = pxPerMinute
-        let contentY = scrollY + (Float(centroid.y) - verticalInsetPx)
+        let contentY = scrollY + (Float(anchorCentroid.y) - verticalInsetPx)
         let anchorTime = contentY / oldScale
         let newScale = (oldScale * Float(zoom)).clamped(to: stops.first!...stops.last!)
         pxPerMinute = newScale
-        scrollY = anchorTime * newScale - (Float(centroid.y) - verticalInsetPx) - Float(panY)
+        scrollY = anchorTime * newScale - (Float(anchorCentroid.y) - verticalInsetPx) - Float(panY)
         updateNowVisibility()
     }
 
@@ -125,12 +155,12 @@ final class TimelineController: ObservableObject {
         guard initialized, abs(velocityY) > 40 else { return }
         isFollowing = false
         let target = scrollY - velocityY * 0.18
-        withAnimation(.easeOut(duration: 0.34)) { scrollY = target }
-        updateNowVisibility()
+        animateScroll(to: target, duration: 0.34)
     }
 
     func zoom(factor: Float, focusY: Float) {
         guard initialized else { return }
+        cancelMotion()
         let minScale = frozenNow == nil ? stops.first! : baseFitPxPerMinute
         let maxScale = stops.last!
         let contentMinute = minuteForY(focusY)
@@ -144,6 +174,7 @@ final class TimelineController: ObservableObject {
     func zoomToStop(_ index: Int, focusY: Float = 0) {
         let s = stops
         guard !s.isEmpty else { return }
+        cancelMotion()
         let target = s[index.clamped(to: 0...(s.count - 1))]
         let contentMinute = minuteForY(focusY)
         pxPerMinute = target
@@ -289,6 +320,7 @@ private struct TimelineGestureHost: UIViewRepresentable {
         private var lastPinchCentroid: CGPoint = .zero
         private var lastPinchScale: CGFloat = 1
         private var pinchActive = false
+        private var rebasePanAfterPinch = false
         private var longPressed = false
         private var panned = false
 
@@ -306,13 +338,22 @@ private struct TimelineGestureHost: UIViewRepresentable {
         }
 
         @objc func handlePan(_ g: UIPanGestureRecognizer) {
-            guard !pinchActive, let view = g.view else { return }
+            guard let view = g.view else { return }
             let y = g.translation(in: view).y
             switch g.state {
             case .began:
                 lastPanY = y
                 panned = false
             case .changed:
+                // Android rebaseSingleAfterPinch: when the second finger lifts, the surviving
+                // finger jumps from the two-finger centroid to its own position. Skip that first
+                // delta instead of shoving the whole timeline.
+                if rebasePanAfterPinch {
+                    lastPanY = y
+                    rebasePanAfterPinch = false
+                    return
+                }
+                guard !pinchActive else { lastPanY = y; return }
                 let dy = y - lastPanY
                 lastPanY = y
                 // Android detectTapGestures uses a touch slop (~8dp). A 0.1pt threshold
@@ -322,7 +363,7 @@ private struct TimelineGestureHost: UIViewRepresentable {
                 controller.panByPixels(Float(dy))
             case .ended, .cancelled:
                 let vy = Float(g.velocity(in: view).y)
-                if panned { controller.fling(velocityY: vy) }
+                if panned && !pinchActive { controller.fling(velocityY: vy) }
             default: break
             }
         }
@@ -331,6 +372,7 @@ private struct TimelineGestureHost: UIViewRepresentable {
             guard let view = g.view else { return }
             switch g.state {
             case .began:
+                controller.cancelMotion()
                 pinchActive = true
                 lastPinchCentroid = g.location(in: view)
                 lastPinchScale = max(0.001, g.scale)
@@ -338,11 +380,12 @@ private struct TimelineGestureHost: UIViewRepresentable {
                 let centroid = g.location(in: view)
                 let panY = centroid.y - lastPinchCentroid.y
                 let factor = g.scale / lastPinchScale
-                controller.onPinch(centroid: centroid, panY: panY, zoom: factor)
+                controller.onPinch(anchorCentroid: lastPinchCentroid, panY: panY, zoom: factor)
                 lastPinchCentroid = centroid
                 lastPinchScale = max(0.001, g.scale)
             case .ended, .cancelled:
                 pinchActive = false
+                rebasePanAfterPinch = true
             default: break
             }
         }

@@ -146,6 +146,7 @@ private struct ClipFormContent: View {
 
     @State private var showCategoryManager = false
     @State private var dragging = false
+    @State private var activeHandle: Int? = nil
 
     private var duration: Int64 {
         (endMillis ?? state.nowMillis) - startMillis
@@ -226,7 +227,8 @@ private struct ClipFormContent: View {
                                 state.timeline.events.first { $0.id == id }.map { Color(argb: $0.colorArgb) }
                             } ?? OneDayColors.undefinedBorder,
                             nowMillis: state.nowMillis,
-                            dragging: $dragging
+                            dragging: $dragging,
+                            activeHandle: $activeHandle
                         )
 
                         HStack {
@@ -263,8 +265,10 @@ private struct ClipFormContent: View {
     }
 }
 
-/// 46pt RangeTrack: fixed time base + 1:1 draggable white handles, snap to minute on release.
+/// 46pt RangeTrack: fixed time base + two Android-style grips, 1:1 draggable.
 private struct RangeTrack: View {
+    let baseStart: Int64
+    let baseEnd: Int64
     @Binding var startMillis: Int64
     @Binding var endMillis: Int64?
     let originalStart: Int64
@@ -273,10 +277,26 @@ private struct RangeTrack: View {
     let color: Color
     let nowMillis: Int64
     @Binding var dragging: Bool
+    @Binding var activeHandle: Int?
 
-    @State private var baseStart: Int64 = 0
-    @State private var baseEnd: Int64 = 0
-    @State private var initialized = false
+    init(startMillis: Binding<Int64>, endMillis: Binding<Int64?>,
+         originalStart: Int64, originalEnd: Int64?, live: Bool, color: Color,
+         nowMillis: Int64, dragging: Binding<Bool>, activeHandle: Binding<Int?>) {
+        self._startMillis = startMillis
+        self._endMillis = endMillis
+        self.originalStart = originalStart
+        self.originalEnd = originalEnd
+        self.live = live
+        self.color = color
+        self.nowMillis = nowMillis
+        self._dragging = dragging
+        self._activeHandle = activeHandle
+        let origEnd = originalEnd ?? originalStart
+        // Fixed from construction, not .onAppear: before onAppear total was 1 and both
+        // handles were placed at epoch-scale x, so one side could be laid out off-screen.
+        self.baseStart = min(originalStart, startMillis.wrappedValue) - MINUTE_MS * 30
+        self.baseEnd = max(origEnd, endMillis?.wrappedValue ?? nowMillis) + MINUTE_MS * 30
+    }
 
     private var total: Int64 { max(1, baseEnd - baseStart) }
 
@@ -285,59 +305,72 @@ private struct RangeTrack: View {
             let width = max(1, geo.size.width)
             let sFrac = CGFloat(Double(startMillis - baseStart) / Double(total))
             let eFrac = CGFloat(Double((endMillis ?? nowMillis) - baseStart) / Double(total))
-            let x1 = sFrac * width
-            let x2 = max(x1 + 2, eFrac * width)
+            let x1 = (sFrac * width).clamped(to: 0...width)
+            let x2 = max(x1 + 2, eFrac * width).clamped(to: 0...width)
 
             ZStack(alignment: .leading) {
                 RoundedRectangle(cornerRadius: 12).fill(OneDayColors.field).frame(height: 46)
-                RoundedRectangle(cornerRadius: 12).fill(color)
+                RoundedRectangle(cornerRadius: 11).fill(color)
                     .frame(width: max(2, x2 - x1), height: 46)
                     .offset(x: x1)
-                RangeHandle(isStart: true, x: x1, width: width, total: total,
+                RangeHandle(isStart: true, width: width, total: total,
                             value: $startMillis,
-                            limit: { (endMillis ?? nowMillis) - MIN_SEGMENT_DURATION_MS },
-                            dragging: $dragging)
+                            limit: { max(min((endMillis ?? nowMillis) - MIN_SEGMENT_DURATION_MS, baseEnd), baseStart) },
+                            dragging: $dragging, activeHandle: $activeHandle)
+                    .frame(width: 28, height: 46)
+                    .offset(x: x1 - 14)
                 if !live {
-                    RangeHandle(isStart: false, x: x2, width: width, total: total,
+                    RangeHandle(isStart: false, width: width, total: total,
                                 value: Binding(
                                     get: { endMillis ?? nowMillis },
                                     set: { endMillis = $0 }),
-                                limit: { startMillis + MIN_SEGMENT_DURATION_MS },
-                                dragging: $dragging)
+                                limit: { min(max(startMillis + MIN_SEGMENT_DURATION_MS, baseStart), baseEnd) },
+                                dragging: $dragging, activeHandle: $activeHandle)
+                        .frame(width: 28, height: 46)
+                        .offset(x: x2 - 14)
                 }
             }
         }
         .frame(height: 46)
-        .onAppear {
-            if !initialized {
-                let origEnd = originalEnd ?? originalStart
-                baseStart = min(originalStart, startMillis) - MINUTE_MS * 30
-                baseEnd = max(origEnd, endMillis ?? nowMillis) + MINUTE_MS * 30
-                initialized = true
-            }
-        }
     }
 }
 
 /// UIKit pan recognizer gives exact translation from gesture start — no @State lag.
+/// Frame is owned by SwiftUI (.frame + .offset); never mutate uiView.frame in updateUIView,
+/// otherwise SwiftUI layout resets the representable and one grip disappears.
 private struct RangeHandle: UIViewRepresentable {
     let isStart: Bool
-    let x: CGFloat
     let width: CGFloat
     let total: Int64
     @Binding var value: Int64
     let limit: () -> Int64
     @Binding var dragging: Bool
+    @Binding var activeHandle: Int?
+
+    private var handleIndex: Int { isStart ? 0 : 1 }
+    private var isActive: Bool { activeHandle == handleIndex }
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
     func makeUIView(context: Context) -> UIView {
         let view = UIView(frame: CGRect(x: 0, y: 0, width: 28, height: 46))
         view.backgroundColor = .clear
-        let bar = UIView(frame: CGRect(x: 11.5, y: 8, width: 5, height: 30))
-        bar.backgroundColor = .white
-        bar.layer.cornerRadius = 2.5
-        view.addSubview(bar)
+        view.isUserInteractionEnabled = true
+        // Android RangeTrack grip: 13x34pt white pill, 2pt primary outline, 2x13pt primary bar.
+        let grip = UIView(frame: CGRect(x: 7.5, y: 6, width: 13, height: 34))
+        grip.backgroundColor = .white
+        grip.layer.cornerRadius = 7
+        grip.layer.borderWidth = 2
+        grip.layer.borderColor = UIColor(OneDayColors.primary).cgColor
+        grip.layer.shadowColor = UIColor.black.cgColor
+        grip.layer.shadowOpacity = 0.16
+        grip.layer.shadowRadius = 3
+        grip.layer.shadowOffset = CGSize(width: 0, height: 1)
+        let bar = UIView(frame: CGRect(x: 5.5, y: 10.5, width: 2, height: 13))
+        bar.backgroundColor = UIColor(OneDayColors.primary)
+        bar.layer.cornerRadius = 1
+        grip.addSubview(bar)
+        view.addSubview(grip)
         let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handlePan(_:)))
         view.addGestureRecognizer(pan)
         return view
@@ -345,7 +378,9 @@ private struct RangeHandle: UIViewRepresentable {
 
     func updateUIView(_ uiView: UIView, context: Context) {
         context.coordinator.parent = self
-        uiView.frame = CGRect(x: x - 14, y: 0, width: 28, height: 46)
+        guard let grip = uiView.subviews.first, let bar = grip.subviews.first else { return }
+        grip.backgroundColor = isActive ? UIColor(OneDayColors.primary) : .white
+        bar.backgroundColor = isActive ? .white : UIColor(OneDayColors.primary)
     }
 
     @MainActor
@@ -364,6 +399,7 @@ private struct RangeHandle: UIViewRepresentable {
             case .began:
                 lastX = 0
                 parent.dragging = true
+                parent.activeHandle = parent.handleIndex
             case .changed:
                 let dx = tx - lastX
                 lastX = tx
@@ -374,6 +410,7 @@ private struct RangeHandle: UIViewRepresentable {
             case .ended, .cancelled:
                 parent.value = floorToMinute(parent.value)
                 parent.dragging = false
+                parent.activeHandle = nil
             default: break
             }
         }
