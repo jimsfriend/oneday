@@ -473,7 +473,7 @@ private final class TimelineTouchView: UIView {
             }
             if panning {
                 controller.panByPixels(Float(dy))
-                let dt = max(0.008, now.timeIntervalSince(lastMoveTime))
+                let dt = CGFloat(max(0.008, now.timeIntervalSince(lastMoveTime)))
                 lastVelocityY = lastVelocityY * 0.6 + (dy / dt) * 0.4
                 lastMoveTime = now
             }
@@ -739,7 +739,7 @@ private struct TimelineDrawView: View {
                     // Android live chip: 2dp dashed LiveBorder (7dp / 5dp), inset 1.1dp.
                     let pulse = (sin(Double(nowMillis) / 1000.0 * 2.0 * .pi / 1.6) + 1.0) / 2.0
                     let dashRect = rect.insetBy(dx: 1.1, dy: 1.1)
-                    let dashPath = dashedRoundedRectPath(dashRect, radius: max(0, 10 - 1.1),
+                    let dashPath = dashedRoundedRectPath(dashRect, radius: max(0, CGFloat(10) - 1.1),
                                                          dash: 7, gap: 5)
                     context.stroke(dashPath,
                                    with: .color(OneDayColors.liveBorder.opacity(0.72 + pulse * 0.28)),
