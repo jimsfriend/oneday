@@ -347,7 +347,12 @@ private final class TimelineTouchView: UIView {
     var onTap: (DayClip) -> Void = { _ in }
     var onLongPress: (DayClip) -> Void = { _ in }
 
+    /// Rebuilt from event.allTouches on EVERY touch frame, mirroring Compose's awaitPointerEvent
+    /// (which always reports all active pointers). Caching only the touches in the current
+    /// callback left stationary/moved fingers with stale coordinates for one frame, producing
+    /// intermittent centroid & span jumps during pinch + drag.
     private var points: [Int: CGPoint] = [:]
+    private var touchOrder: [Int] = []
     private var lastCentroid: CGPoint = .zero
     private var lastSpan: CGFloat = 1
     private var lastSingle: CGPoint = .zero
@@ -355,6 +360,8 @@ private final class TimelineTouchView: UIView {
     private var lastVelocityY: CGFloat = 0
     private var downPoint: CGPoint = .zero
     private var skipSingleRebase = false
+    private var settleTwoFinger = false
+    private var gestureActive = false
     private var panning = false
     private var pinching = false
     private var longPressFired = false
@@ -368,21 +375,35 @@ private final class TimelineTouchView: UIView {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    private func syncPoints(from event: UIEvent?, fallback: Set<UITouch> = []) {
+        var next: [Int: CGPoint] = [:]
+        var order: [Int] = []
+        let all = event?.allTouches ?? fallback
+        for t in all {
+            guard t.view === self else { continue }
+            switch t.phase {
+            case .began, .moved, .stationary:
+                next[t.hash] = t.location(in: self)
+                order.append(t.hash)
+            default: break
+            }
+        }
+        points = next
+        touchOrder = order
+    }
+
+    /// Centroid of all active fingers; span of the first two (Android calculateZoom semantics).
     private func centerAndSpan() -> (CGPoint, CGFloat) {
-        let coords = Array(points.values)
+        let coords = touchOrder.compactMap { points[$0] }
         guard !coords.isEmpty else { return (.zero, 1) }
         var cx: CGFloat = 0, cy: CGFloat = 0
         for p in coords { cx += p.x; cy += p.y }
         let centroid = CGPoint(x: cx / CGFloat(coords.count), y: cy / CGFloat(coords.count))
         var span: CGFloat = 1
         if coords.count >= 2 {
-            for i in 0..<coords.count {
-                for j in (i + 1)..<coords.count {
-                    let dx = Double(coords[i].x - coords[j].x)
-                    let dy = Double(coords[i].y - coords[j].y)
-                    span = max(span, CGFloat(hypot(dx, dy)))
-                }
-            }
+            let dx = Double(coords[0].x - coords[1].x)
+            let dy = Double(coords[0].y - coords[1].y)
+            span = max(1, CGFloat(hypot(dx, dy)))
         }
         return (centroid, span)
     }
@@ -410,8 +431,11 @@ private final class TimelineTouchView: UIView {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let controller = controller else { return }
         controller.cancelMotion()
-        for t in touches { points[t.hash] = t.location(in: self) }
-        if points.count == 1, let p = points.values.first {
+        // autoFollow's 1s timer could otherwise still write scrollY before the first move frame.
+        controller.isFollowing = false
+        syncPoints(from: event, fallback: touches)
+        if !gestureActive && points.count == 1, let p = points.values.first {
+            gestureActive = true
             downPoint = p
             lastSingle = p
             lastMoveTime = Date()
@@ -420,6 +444,7 @@ private final class TimelineTouchView: UIView {
             pinching = false
             longPressFired = false
             skipSingleRebase = false
+            settleTwoFinger = false
             scheduleLongPress()
         } else if points.count >= 2 {
             // Rebase the two-finger centroid and span at the exact frame the second finger lands.
@@ -432,24 +457,37 @@ private final class TimelineTouchView: UIView {
             panning = true
             pinching = true
             skipSingleRebase = true
+            // Fingers landing almost on top of each other give a tiny, noisy baseline span;
+            // wait until they spread past 8pt before taking the first zoom ratio.
+            settleTwoFinger = s < 8
+            gestureActive = true
         }
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let controller = controller else { return }
-        for t in touches { points[t.hash] = t.location(in: self) }
+        syncPoints(from: event, fallback: touches)
         let now = Date()
         if points.count >= 2 {
             let (centroid, span) = centerAndSpan()
-            let safeSpan = max(1, span)
+            if settleTwoFinger {
+                if span < 8 { return }
+                lastCentroid = centroid
+                lastSpan = span
+                lastSingle = centroid
+                lastMoveTime = now
+                settleTwoFinger = false
+                return
+            }
             // Same focal-point invariant as Android TimelineController.onPinch:
             // previous-frame centroid + this-frame zoom / centroid delta.
-            let zoom = safeSpan / max(1, lastSpan)
+            // Per-frame ratio is guarded so one bad coalesced frame cannot snap the scale.
+            let zoom = (span / max(1, lastSpan)).clamped(to: 0.5...2.0)
             controller.onPinch(anchorCentroid: lastCentroid,
                                panY: centroid.y - lastCentroid.y,
                                zoom: zoom)
             lastCentroid = centroid
-            lastSpan = safeSpan
+            lastSpan = span
             lastSingle = centroid
             lastMoveTime = now
             panning = true
@@ -480,12 +518,13 @@ private final class TimelineTouchView: UIView {
         }
     }
 
-    private func finishTouches(_ touches: Set<UITouch>, cancelled: Bool) {
-        for t in touches { points.removeValue(forKey: t.hash) }
+    private func finishTouches(_ touches: Set<UITouch>, with event: UIEvent?, cancelled: Bool) {
+        syncPoints(from: event, fallback: touches)
         cancelLongPress()
         if points.count == 1, let p = points.values.first {
             // Second finger lifted: rebase the surviving finger before any further pan.
             skipSingleRebase = true
+            settleTwoFinger = false
             lastSingle = p
             lastMoveTime = Date()
             lastVelocityY = 0
@@ -497,7 +536,8 @@ private final class TimelineTouchView: UIView {
             lastSpan = max(1, s)
             return
         }
-        guard points.isEmpty else { return }
+        guard gestureActive else { return }
+        gestureActive = false
         if !cancelled && !longPressFired && !panning && !pinching {
             if let hit = hitClip(at: downPoint) { onTap(hit) }
         } else if !cancelled && panning && !pinching {
@@ -508,15 +548,16 @@ private final class TimelineTouchView: UIView {
         pinching = false
         longPressFired = false
         skipSingleRebase = false
+        settleTwoFinger = false
         lastVelocityY = 0
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        finishTouches(touches, cancelled: false)
+        finishTouches(touches, with: event, cancelled: false)
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        finishTouches(touches, cancelled: true)
+        finishTouches(touches, with: event, cancelled: true)
     }
 
     private func hitClip(at point: CGPoint) -> DayClip? {
@@ -612,13 +653,8 @@ private struct TimelineDrawView: View {
                             context.draw(text, at: CGPoint(x: CGFloat(railX - 12), y: CGFloat(y)), anchor: .trailing)
                         }
                     }
-                    // Full-width faint guide on the hour
-                    if wholeHour {
-                        context.stroke(Path { p in
-                            p.move(to: CGPoint(x: CGFloat(railX), y: CGFloat(y)))
-                            p.addLine(to: CGPoint(x: CGFloat(w), y: CGFloat(y)))
-                        }, with: .color(OneDayColors.hairline), lineWidth: 0.6)
-                    }
+                    // Android has no horizontal grid lines across the content lane: ticks and
+                    // labels live strictly inside the left rail; the right side is chip content.
                     // Seconds subdivisions when zoomed far in (disabled when sStep == 0)
                     if sStep > 0 && sStep < 60 {
                         let base = controller.anchorMillis + tick * MINUTE_MS
@@ -736,8 +772,11 @@ private struct TimelineDrawView: View {
                         (searchTokens.isEmpty ? OneDayColors.primary : OneDayColors.sun)
                     context.stroke(path, with: .color(strokeColor), lineWidth: 2)
                 } else if seg.isLive && !isDimmed {
-                    // Android live chip: 2dp dashed LiveBorder (7dp / 5dp), inset 1.1dp.
-                    let pulse = (sin(Double(nowMillis) / 1000.0 * 2.0 * .pi / 1.6) + 1.0) / 2.0
+                    // Android live chip: 2dp dashed LiveBorder (7dp / 5dp), inset 1.1dp,
+                    // breathing with a 1.6s period. Modulo the timestamp first so sin() never
+                    // receives a ~1e9 radian argument (which loses precision and can flicker).
+                    let phase = Double(((nowMillis % 1600) + 1600) % 1600) / 1600.0
+                    let pulse = (1.0 - cos(phase * 2.0 * Double.pi)) / 2.0
                     let dashRect = rect.insetBy(dx: 1.1, dy: 1.1)
                     let dashPath = dashedRoundedRectPath(dashRect, radius: max(0, CGFloat(10) - 1.1),
                                                          dash: 7, gap: 5)

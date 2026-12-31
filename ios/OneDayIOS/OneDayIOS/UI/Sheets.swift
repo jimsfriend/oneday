@@ -84,7 +84,6 @@ struct ClipFormSheet: View {
             startMillis: $startMillis,
             endMillis: $endMillis,
             originalStart: editor.startMillis,
-            originalEnd: editor.endMillis,
             frozenEnd: editor.endMillis ?? editor.openedAt,
             live: editor.endMillis == nil,
             onClose: { state.closeEditor(); dismiss() },
@@ -121,7 +120,6 @@ struct AddClipSheet: View {
             startMillis: $startMillis,
             endMillis: $endMillis,
             originalStart: draft.startMillis,
-            originalEnd: draft.endMillis,
             frozenEnd: draft.endMillis,
             live: false,
             onClose: { state.cancelAddClip(); dismiss() },
@@ -141,7 +139,6 @@ private struct ClipFormContent: View {
     @Binding var startMillis: Int64
     @Binding var endMillis: Int64?
     let originalStart: Int64
-    let originalEnd: Int64?
     let frozenEnd: Int64
     let live: Bool
     let onClose: () -> Void
@@ -204,45 +201,54 @@ private struct ClipFormContent: View {
                             .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
 
-                    // 3 · Time range: dynamic "时长(x)" + 46pt RangeTrack + original start/end
+                    // 3 · Time range: "时长(x)" + 46pt RangeTrack + two bounds below, pinned to handles
                     VStack(alignment: .leading, spacing: 8) {
                         Text("时长(\(formatDuration(max(0, duration))))")
-                            .font(.system(size: 12.5, weight: .bold))
-                            .foregroundStyle(OneDayColors.muted)
-
-                        if dragging {
-                            HStack {
-                                Text(formatHm(startMillis, state.zone))
-                                Spacer()
-                                Text(live ? "进行中" : formatHm(endMillis ?? frozenEnd, state.zone))
-                            }
-                            .font(.system(size: 12, weight: .bold))
+                            .font(.system(size: 12.5, weight: .heavy))
                             .foregroundStyle(OneDayColors.ink)
-                        }
 
-                        RangeTrack(
-                            startMillis: $startMillis,
-                            endMillis: $endMillis,
-                            baseStart: originalStart,
-                            baseEnd: frozenEnd,
-                            live: live,
-                            color: selectedId.flatMap { id in
-                                state.timeline.events.first { $0.id == id }.map { Color(argb: $0.colorArgb) }
-                            },
-                            title: selectedId.flatMap { id in
-                                state.timeline.events.first { $0.id == id }?.name
-                            },
-                            dragging: $dragging,
-                            activeHandle: $activeHandle
-                        )
+                        VStack(spacing: 4) {
+                            RangeTrack(
+                                startMillis: $startMillis,
+                                endMillis: $endMillis,
+                                baseStart: originalStart,
+                                baseEnd: frozenEnd,
+                                live: live,
+                                color: selectedId.flatMap { id in
+                                    state.timeline.events.first { $0.id == id }.map { Color(argb: $0.colorArgb) }
+                                },
+                                title: selectedId.flatMap { id in
+                                    state.timeline.events.first { $0.id == id }?.name
+                                },
+                                dragging: $dragging,
+                                activeHandle: $activeHandle
+                            )
 
-                        HStack {
-                            Text(formatHm(originalStart, state.zone))
-                            Spacer()
-                            Text(live ? "进行中" : formatHm(originalEnd ?? frozenEnd, state.zone))
+                            // Android ClipFormSheet: only the two current bounds, 4pt below the
+                            // track, each following its handle live. No top row, no original range.
+                            GeometryReader { geo in
+                                let width = max(1, geo.size.width)
+                                let total = max(1, frozenEnd - originalStart)
+                                let curEnd = endMillis ?? frozenEnd
+                                let x1 = width * CGFloat(Double(startMillis - originalStart) / Double(total))
+                                let x2 = width * CGFloat(Double(curEnd - originalStart) / Double(total))
+                                let labelW: CGFloat = 56
+                                ZStack(alignment: .topLeading) {
+                                    Text(formatHm(startMillis, state.zone))
+                                        .font(.system(size: 10.5, weight: dragging ? .heavy : .semibold))
+                                        .foregroundStyle(dragging ? OneDayColors.primaryDark : OneDayColors.inkSoft)
+                                        .frame(width: labelW, alignment: x1 >= labelW ? .trailing : .leading)
+                                        .offset(x: max(0, x1 - labelW))
+                                    Text(formatHm(curEnd, state.zone))
+                                        .font(.system(size: 10.5, weight: dragging ? .heavy : .semibold))
+                                        .foregroundStyle(dragging ? OneDayColors.primaryDark : OneDayColors.inkSoft)
+                                        .frame(width: labelW, alignment: x2 <= width - labelW ? .leading : .trailing)
+                                        .offset(x: min(x2, width - labelW))
+                                }
+                            }
+                            .frame(height: 16)
                         }
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(OneDayColors.muted)
+                        .padding(.horizontal, 8)
                     }
                 }
                 .padding(.horizontal, 16)
@@ -409,26 +415,25 @@ private struct RangeHandle: UIViewRepresentable {
     @MainActor
     final class Coordinator: NSObject {
         var parent: RangeHandle
-        private var lastX: CGFloat = 0
+        /// Captured once when the drag begins. Computing value = startValue + total window
+        /// translation (instead of accumulating parent.value + dx) makes the gesture immune
+        /// to SwiftUI Binding updates lagging a frame, which previously made both ends move.
+        private var startValue: Int64 = 0
 
         init(parent: RangeHandle) { self.parent = parent }
 
         @objc func handlePan(_ g: UIPanGestureRecognizer) {
-            guard let view = g.view else { return }
-            // Translation is measured in the fixed track (superview), not in the moving handle.
-            let reference = view.superview ?? view
-            let tx = g.translation(in: reference).x
+            // Window coordinates are unaffected by SwiftUI's .offset on the handle/track,
+            // so translation(in: nil) stays 1:1 even when the handle itself moves.
+            let tx = g.translation(in: nil).x
             switch g.state {
             case .began:
-                lastX = 0
+                startValue = parent.value
                 parent.dragging = true
                 parent.activeHandle = parent.handleIndex
             case .changed:
-                let dx = tx - lastX
-                lastX = tx
-                let deltaMs = Int64(Double(dx / parent.width) * Double(parent.total))
-                // 1:1 drag, clamped to the original span — no minute snapping on release.
-                parent.value = (parent.value + deltaMs).clamped(to: parent.minValue...parent.maxValue)
+                let deltaMs = Int64(Double(tx / parent.width) * Double(parent.total))
+                parent.value = (startValue + deltaMs).clamped(to: parent.minValue...parent.maxValue)
             case .ended, .cancelled:
                 parent.dragging = false
                 parent.activeHandle = nil
