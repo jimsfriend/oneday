@@ -364,7 +364,6 @@ struct CategoryDialog: View {
             } message: {
                 Text("历史记录仍会保留原分类名称与颜色。")
             }
-        }
         .presentationDetents([.large])
         .onChange(of: hue) { _, _ in applyHsv() }
         .onChange(of: saturation) { _, _ in applyHsv() }
