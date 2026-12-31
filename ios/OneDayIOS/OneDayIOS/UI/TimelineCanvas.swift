@@ -503,8 +503,14 @@ private struct TimelineDrawView: View {
                     context.fill(path, with: .color(OneDayColors.undefinedFill.opacity(0.38)))
                     let dashPath = Path(roundedRect: bodyRect.insetBy(dx: 0.6, dy: 0.6),
                                         cornerRadius: min(12.4, max(0, bodyRect.height / 2 - 0.6)))
-                    context.stroke(dashPath, with: .color(OneDayColors.undefinedBorder.opacity(0.78)),
-                                   lineWidth: 1.1, dash: [6, 5])
+                    let cg = context.cgContext
+                    cg.saveGState()
+                    cg.setLineDash(phase: 0, lengths: [6, 5])
+                    cg.setLineWidth(1.1)
+                    cg.setStrokeColor(UIColor(OneDayColors.undefinedBorder.opacity(0.78)).cgColor)
+                    cg.addPath(dashPath.cgPath)
+                    cg.strokePath()
+                    cg.restoreGState()
                     if isSelected {
                         context.stroke(path, with: .color(OneDayColors.selection), lineWidth: 2)
                     }
