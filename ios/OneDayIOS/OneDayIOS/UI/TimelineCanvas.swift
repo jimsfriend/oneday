@@ -501,16 +501,9 @@ private struct TimelineDrawView: View {
                     let bodyRect = rect.insetBy(dx: 0, dy: min(0.8, max(0, (rect.height - 0.2) / 2)))
                     let path = Path(roundedRect: bodyRect, cornerRadius: min(13, bodyRect.height / 2))
                     context.fill(path, with: .color(OneDayColors.undefinedFill.opacity(0.38)))
-                    let dashPath = Path(roundedRect: bodyRect.insetBy(dx: 0.6, dy: 0.6),
-                                        cornerRadius: min(12.4, max(0, bodyRect.height / 2 - 0.6)))
-                    let cg = context.cgContext
-                    cg.saveGState()
-                    cg.setLineDash(phase: 0, lengths: [6, 5])
-                    cg.setLineWidth(1.1)
-                    cg.setStrokeColor(UIColor(OneDayColors.undefinedBorder.opacity(0.78)).cgColor)
-                    cg.addPath(dashPath.cgPath)
-                    cg.strokePath()
-                    cg.restoreGState()
+                    let dashPath = dashedRectPath(bodyRect.insetBy(dx: 0.6, dy: 0.6), dash: 6, gap: 5)
+                    context.stroke(dashPath, with: .color(OneDayColors.undefinedBorder.opacity(0.78)),
+                                   lineWidth: 1.1)
                     if isSelected {
                         context.stroke(path, with: .color(OneDayColors.selection), lineWidth: 2)
                     }
@@ -628,4 +621,29 @@ extension GraphicsContext {
         _ = point; _ = anchor
         return resolve(t)
     }
+}
+
+/// Dashed rectangle outline (Android PathEffect.dashPathEffect 6dp / 5dp), built from
+/// plain line segments because SwiftUI GraphicsContext.stroke has no dash parameter.
+private func dashedRectPath(_ rect: CGRect, dash: CGFloat, gap: CGFloat) -> Path {
+    var path = Path()
+    let edges = [
+        (CGPoint(x: rect.minX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.minY)),
+        (CGPoint(x: rect.maxX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.maxY)),
+        (CGPoint(x: rect.maxX, y: rect.maxY), CGPoint(x: rect.minX, y: rect.maxY)),
+        (CGPoint(x: rect.minX, y: rect.maxY), CGPoint(x: rect.minX, y: rect.minY)),
+    ]
+    for (a, b) in edges {
+        let dx = b.x - a.x, dy = b.y - a.y
+        let len = hypot(dx, dy)
+        guard len > 0 else { continue }
+        var t: CGFloat = 0
+        while t < len {
+            let end = min(t + dash, len)
+            path.move(to: CGPoint(x: a.x + dx * (t / len), y: a.y + dy * (t / len)))
+            path.addLine(to: CGPoint(x: a.x + dx * (end / len), y: a.y + dy * (end / len)))
+            t += dash + gap
+        }
+    }
+    return path
 }
