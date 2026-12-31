@@ -233,7 +233,7 @@ private struct TimeEditDock: View {
             }
             HStack(spacing: 10) {
                 AuxButton(title: "合并", icon: "arrow.merge", tone: .primary) {
-                    let selected = state.timeline.segments.filter { mode.selectedIds.contains($0.id) && !$0.isBlankSlot() }
+                    let selected = state.timeline.segments.filter { mode.selectedIds.contains($0.id) && !$0.isBlankSlot }
                     let catIds = Set(selected.map { $0.eventId ?? "" })
                     if catIds.count > 1 {
                         state.mergeChoice = Array(mode.selectedIds)

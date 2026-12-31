@@ -11,8 +11,14 @@ struct ExportEntry {
 
 struct ExportRow {
     let cells: [String]
-    let colorArgb: UInt64? = nil
-    let muted: Bool = false
+    let colorArgb: UInt64?
+    let muted: Bool
+
+    init(cells: [String], colorArgb: UInt64? = nil, muted: Bool = false) {
+        self.cells = cells
+        self.colorArgb = colorArgb
+        self.muted = muted
+    }
 }
 
 struct ExportReport {
