@@ -80,13 +80,23 @@ workflows:
           xcrun simctl bootstatus "$UDID" -b
           APP="ios/OneDayIOS/build/DerivedData/Build/Products/Debug-iphonesimulator/OneDay.app"
           BUNDLE=online.play-together.diary
+          echo "install: $(ls "$APP" | head -5)"
           xcrun simctl install "$UDID" "$APP"
           for mode in home add edit calendar search settings; do
+            echo "=== mode $mode ==="
             xcrun simctl terminate "$UDID" "$BUNDLE" || true
-            SIMCTL_CHILD_ONEDAY_DEBUG_SCREEN="$mode" xcrun simctl launch "$UDID" "$BUNDLE"
-            sleep 3
-            xcrun simctl io "$UDID" screenshot "screenshots/$mode.png"
+            (SIMCTL_CHILD_ONEDAY_DEBUG_SCREEN="$mode" xcrun simctl launch --console-pty "$UDID" "$BUNDLE" > "screenshots/$mode-launch.log" 2>&1 || true) &
+            sleep 7
+            xcrun simctl io "$UDID" screenshot "screenshots/$mode.png" || echo "screenshot failed"
+            xcrun simctl terminate "$UDID" "$BUNDLE" || true
+            sleep 1
+            tail -30 "screenshots/$mode-launch.log" || true
           done
+          echo "--- crash reports ---"
+          ls -lt ~/Library/Logs/DiagnosticReports/ 2>/dev/null | head -10 || true
+          for f in $(ls -t ~/Library/Logs/DiagnosticReports/*OneDay* 2>/dev/null | head -1); do head -100 "$f" || true; done
+          echo "--- simulator app log ---"
+          xcrun simctl spawn "$UDID" log show --last 3m --style compact --predicate 'process == "OneDay"' 2>/dev/null | tail -100 || true
           ls -la screenshots
     artifacts:
       - screenshots/**
