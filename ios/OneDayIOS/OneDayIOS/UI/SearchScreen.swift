@@ -43,7 +43,7 @@ struct SearchScreen: View {
     private var currentIndex: Int {
         guard !hits.isEmpty else { return -1 }
         if let idx = hits.firstIndex(where: { $0.segmentId == activeId }) { return idx }
-        return hits.lastIndex
+        return hits.count - 1
     }
     private var activeHit: SearchHit? {
         currentIndex >= 0 ? hits[currentIndex] : nil
