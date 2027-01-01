@@ -36,14 +36,10 @@ struct CalendarScreen: View {
         guard !centering else { return }
         centering = true
         let delays: [Double] = [0.05, 0.18, 0.36, 0.65]
-        for (i, delay) in delays.enumerated() {
+        for delay in delays {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                 let atCentre = observedTop == CALENDAR_CENTER_INDEX && visibleIndex == CALENDAR_CENTER_INDEX
                 if atCentre { return }
-                // After the last pass leave the user alone (they may have started scrolling).
-                if i == delays.count - 1 && observedTop != nil && abs((observedTop ?? 0) - CALENDAR_CENTER_INDEX) <= 2 {
-                    return
-                }
                 proxy.scrollTo(CALENDAR_CENTER_INDEX, anchor: .top)
                 visibleIndex = CALENDAR_CENTER_INDEX
             }
