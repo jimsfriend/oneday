@@ -217,3 +217,51 @@ struct CloseIconButton: View {
         AuxIconButton(icon: "xmark", action: action)
     }
 }
+
+/// Mirrors Android Sheets.kt:172 OneDaySheet: full-width bottom sheet, 10pt top corners,
+/// white surface, scrim 0x33000000, no outline / no grabber, 240ms ease-out slide + 160ms
+/// fade (no spring). Replaces SwiftUI's system .sheet for the clip form so the presentation
+/// matches Android exactly.
+struct OneDaySheet<Content: View>: View {
+    let onDismiss: () -> Void
+    var fixedHeightFraction: CGFloat? = 0.74
+    var maxHeightFraction: CGFloat = 0.94
+    @ViewBuilder let content: Content
+    @State private var keyboardHeight: CGFloat = 0
+    @State private var appeared = false
+
+    var body: some View {
+        GeometryReader { geo in
+            let availableH = max(1, geo.size.height - keyboardHeight)
+            let sheetH = availableH * (keyboardHeight > 0 ? 0.92 : (fixedHeightFraction ?? 0.74))
+            let maxH = availableH * (keyboardHeight > 0 ? 0.96 : maxHeightFraction)
+            let height = min(sheetH, maxH)
+            ZStack(alignment: .bottom) {
+                OneDayColors.scrim
+                    .ignoresSafeArea()
+                    .onTapGesture { onDismiss() }
+                Group {
+                    if fixedHeightFraction == nil {
+                        content.frame(width: geo.size.width, maxHeight: maxH)
+                    } else {
+                        content.frame(width: geo.size.width, height: height)
+                    }
+                }
+                .background(OneDayColors.sheet)
+                .clipShape(UnevenRoundedRectangle(topLeadingRadius: 10, topTrailingRadius: 10))
+                .offset(y: appeared ? 0 : height)
+                .opacity(appeared ? 1 : 0)
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .padding(.bottom, keyboardHeight)
+        }
+        .onAppear {
+            withAnimation(.easeOut(duration: 0.24)) { appeared = true }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+            guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+            let kh = max(0, UIScreen.main.bounds.height - frame.origin.y)
+            withAnimation(.easeOut(duration: 0.16)) { keyboardHeight = kh }
+        }
+    }
+}

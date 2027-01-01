@@ -184,6 +184,28 @@ final class TimelineController: ObservableObject {
         updateNowVisibility()
     }
 
+    var isReady: Bool { initialized }
+
+    /// Mirrors Android TimelineController.focusRange: zoom so the hit reads comfortably
+    /// (at least 72pt tall) without zooming out below the day-fit baseline, then centre it.
+    func focusRange(startMillis: Int64, endMillis: Int64, minHeightPt: Float = 72,
+                    viewportFraction: Float = 0.5) {
+        guard initialized, pxPerMinute > 0, !stops.isEmpty else { return }
+        cancelMotion()
+        let durationMinutes = Float(max(60_000, endMillis - startMillis) / 60_000)
+        let minPpm = baseFitPxPerMinute > 0 ? baseFitPxPerMinute : stops[0]
+        let lo = min(minPpm, stops[stops.count - 1])
+        let hi = max(minPpm, stops[stops.count - 1])
+        let targetPpm = (minHeightPt / durationMinutes).clamped(to: lo...hi)
+        pxPerMinute = targetPpm
+        isFollowing = false
+        let centerMillis = (startMillis + endMillis) / 2
+        let centerMinute = Float(centerMillis - anchorMillis) / 60_000
+        let targetY = Float(viewportSize.height) * viewportFraction
+        let dest = centerMinute * pxPerMinute - (targetY - verticalInsetPx)
+        animateScroll(to: dest, duration: 0.28)
+    }
+
     /// Finest natural step whose pixel spacing is at least [minGap], or 0 if none fits.
     /// Mirrors Android TimelineController.finestStep (returns 0 to disable second ticks).
     private func finestStep(_ pxPerUnit: Float, _ candidates: [Int], minGap: Float) -> Int {
@@ -274,6 +296,7 @@ struct TimelineCanvasView: View {
     var hideLiveChip: Bool = false
     var searchTokens: [String] = []
     var hitIds: Set<String> = []
+    var activeHitId: String? = nil
     var selectedIds: Set<String> = []
     var isEditing: Bool = false
     var initialMinute: Float = 0
@@ -293,7 +316,7 @@ struct TimelineCanvasView: View {
         TimelineDrawView(
             controller: controller, zone: zone, segments: segments, events: events,
             nowMillis: nowMillis, hideLiveChip: hideLiveChip, searchTokens: searchTokens,
-            hitIds: hitIds, selectedIds: selectedIds, isEditing: isEditing
+            hitIds: hitIds, activeHitId: activeHitId, selectedIds: selectedIds, isEditing: isEditing
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(OneDayColors.background)
@@ -587,6 +610,7 @@ private struct TimelineDrawView: View {
     let hideLiveChip: Bool
     let searchTokens: [String]
     let hitIds: Set<String>
+    let activeHitId: String?
     let selectedIds: Set<String>
     let isEditing: Bool
 
@@ -770,9 +794,13 @@ private struct TimelineDrawView: View {
                 let path = Path(roundedRect: rect, cornerRadius: 10)
                 context.fill(path, with: .color(fill))
                 if isSelected || isHit {
+                    // Android TimelineCanvas: active hit = Sun 2.8dp, other hits = Primary 2dp.
+                    let isActiveHit = activeHitId == seg.id
                     let strokeColor: Color = isSelected ? OneDayColors.selection :
-                        (searchTokens.isEmpty ? OneDayColors.primary : OneDayColors.sun)
-                    context.stroke(path, with: .color(strokeColor), lineWidth: 2)
+                        (searchTokens.isEmpty ? OneDayColors.primary :
+                            (isActiveHit ? OneDayColors.sun : OneDayColors.primary))
+                    let lineW: CGFloat = isSelected ? 2 : (isActiveHit ? 2.8 : 2)
+                    context.stroke(path, with: .color(strokeColor), lineWidth: lineW)
                 } else if seg.isLive && !isDimmed {
                     // Android live chip: 2dp dashed LiveBorder (7dp / 5dp), inset 1.1dp,
                     // breathing with a 1.6s period. Modulo the timestamp first so sin() never

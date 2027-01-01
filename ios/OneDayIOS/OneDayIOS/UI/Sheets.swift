@@ -43,10 +43,6 @@ struct CategoryGrid: View {
                         .frame(maxWidth: .infinity, minHeight: 36)
                         .background(isSelected ? Color(argb: event.colorArgb) : Color(hex: 0xFFFAF7FE))
                         .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10)
-                                .stroke(isSelected ? Color.clear : Color(hex: 0xFFEEE6F8), lineWidth: isSelected ? 0 : 0.5)
-                        )
                     }
                     .buttonStyle(.plain)
                 }
@@ -60,7 +56,6 @@ struct CategoryGrid: View {
 struct ClipFormSheet: View {
     @ObservedObject var state: AppState
     let editor: ClipEditor
-    @Environment(\.dismiss) private var dismiss
 
     @State private var selectedId: String?
     @State private var note: String
@@ -86,11 +81,8 @@ struct ClipFormSheet: View {
             originalStart: editor.startMillis,
             frozenEnd: editor.endMillis ?? editor.openedAt,
             live: editor.endMillis == nil,
-            onClose: { state.closeEditor(); dismiss() },
+            onClose: { state.closeEditor() },
             onSave: {
-                // Do not call dismiss() here: saveEditor sets state.editor = nil, which
-                // automatically dismisses .sheet(item:). Calling both caused a double
-                // dismiss crash on iOS 27.
                 state.saveEditor(eventId: selectedId, note: note, newStart: startMillis, newEnd: endMillis)
             }
         )
@@ -100,7 +92,6 @@ struct ClipFormSheet: View {
 struct AddClipSheet: View {
     @ObservedObject var state: AppState
     let draft: AddClipDraft
-    @Environment(\.dismiss) private var dismiss
 
     @State private var selectedId: String? = nil
     @State private var note: String = ""
@@ -124,9 +115,8 @@ struct AddClipSheet: View {
             originalStart: draft.startMillis,
             frozenEnd: draft.endMillis,
             live: false,
-            onClose: { state.cancelAddClip(); dismiss() },
+            onClose: { state.cancelAddClip() },
             onSave: {
-                // saveAddClip clears state.addDraft, which dismisses .sheet(item:) by itself.
                 let end = endMillis ?? draft.endMillis
                 state.saveAddClip(eventId: selectedId, note: note, start: startMillis, end: end)
             }
@@ -273,7 +263,6 @@ private struct ClipFormContent: View {
             .background(OneDayColors.sheet)
         }
         .background(OneDayColors.sheet)
-        .presentationDetents([.fraction(0.70), .large])
         .sheet(isPresented: $showCategoryManager) { CategoryManageScreen(state: state) }
     }
 }

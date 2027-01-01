@@ -271,20 +271,20 @@ struct AppRoot: View {
                     .transition(.opacity)
                     .zIndex(100)
             }
+            if let editor = state.editor {
+                OneDaySheet(onDismiss: { state.closeEditor() }) {
+                    ClipFormSheet(state: state, editor: editor)
+                }
+                .zIndex(50)
+            }
+            if let draft = state.addDraft {
+                OneDaySheet(onDismiss: { state.cancelAddClip() }) {
+                    AddClipSheet(state: state, draft: draft)
+                }
+                .zIndex(50)
+            }
         }
         .animation(.easeOut(duration: 0.18), value: state.toast)
-        .sheet(item: Binding(
-            get: { state.editor.map { EditorWrapper(editor: $0) } },
-            set: { if $0 == nil { state.closeEditor() } }
-        )) { wrapper in
-            ClipFormSheet(state: state, editor: wrapper.editor)
-        }
-        .sheet(item: Binding(
-            get: { state.addDraft.map { AddDraftWrapper(draft: $0) } },
-            set: { if $0 == nil { state.cancelAddClip() } }
-        )) { wrapper in
-            AddClipSheet(state: state, draft: wrapper.draft)
-        }
         .fullScreenCover(isPresented: $state.categoryManagerOpen) {
             CategoryManageScreen(state: state)
         }
@@ -315,12 +315,3 @@ struct AppRoot: View {
     }
 }
 
-struct EditorWrapper: Identifiable {
-    var id: UUID { editor.id }
-    let editor: ClipEditor
-}
-
-struct AddDraftWrapper: Identifiable {
-    var id: String { "\(draft.startMillis)-\(draft.endMillis)" }
-    let draft: AddClipDraft
-}

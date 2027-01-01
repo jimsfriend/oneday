@@ -1,6 +1,6 @@
 import Foundation
 
-struct SearchHit {
+struct SearchHit: Equatable {
     let segmentId: String
     let startMillis: Int64
     let endMillis: Int64
