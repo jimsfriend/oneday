@@ -190,17 +190,8 @@ private struct SearchHeader: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                Button(action: onBack) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundStyle(OneDayColors.ink)
-                        .frame(width: 32, height: 32)
-                        .background(OneDayColors.field)
-                        .clipShape(Circle())
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(PressScaleButtonStyle(scale: 0.92))
+                // Same 44pt soft circle back button used on every other secondary page.
+                AuxIconButton(icon: "chevron.left", action: onBack)
                 Spacer().frame(width: 8)
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass")

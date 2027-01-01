@@ -13,8 +13,12 @@ let CALENDAR_CENTER_INDEX = CALENDAR_MONTH_RADIUS
 struct CalendarScreen: View {
     @ObservedObject var state: AppState
     @State private var anchorMonth: ODDate
-    /// Top-most visible month index; starts at the centre so the list opens on this month.
-    @State private var scrolledIndex: Int? = CALENDAR_CENTER_INDEX
+    /// Month index currently at the top of the viewport, derived from real layout frames
+    /// (never from an estimate), so the header always matches what is on screen.
+    @State private var visibleIndex: Int = CALENDAR_CENTER_INDEX
+    /// Index the initial centring loop last observed; nil until the first layout pass.
+    @State private var observedTop: Int? = nil
+    @State private var centering = false
 
     init(state: AppState) {
         self.state = state
@@ -26,24 +30,42 @@ struct CalendarScreen: View {
         anchorMonth.addingMonths(index - CALENDAR_CENTER_INDEX)
     }
 
+    /// LazyVStack estimates offsets for unrealised rows, so a single scrollTo(centre) can land
+    /// a few months off. Re-issue it until the measured top index is the centre month.
+    private func centerOnAppear(_ proxy: ScrollViewProxy) {
+        guard !centering else { return }
+        centering = true
+        let delays: [Double] = [0.05, 0.18, 0.36, 0.65]
+        for (i, delay) in delays.enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                let atCentre = observedTop == CALENDAR_CENTER_INDEX && visibleIndex == CALENDAR_CENTER_INDEX
+                if atCentre { return }
+                // After the last pass leave the user alone (they may have started scrolling).
+                if i == delays.count - 1 && observedTop != nil && abs((observedTop ?? 0) - CALENDAR_CENTER_INDEX) <= 2 {
+                    return
+                }
+                proxy.scrollTo(CALENDAR_CENTER_INDEX, anchor: .top)
+                visibleIndex = CALENDAR_CENTER_INDEX
+            }
+        }
+    }
+
     var body: some View {
         let today = ODDate.today(in: state.zone)
         let currentMonth = today.monthFirst
-        let visibleIndex = min(max(scrolledIndex ?? CALENDAR_CENTER_INDEX, 0),
-                               CALENDAR_MONTH_COUNT - 1)
-        let visibleMonth = monthAt(visibleIndex)
+        let visibleMonth = monthAt(min(max(visibleIndex, 0), CALENDAR_MONTH_COUNT - 1))
         let palette = Dictionary(uniqueKeysWithValues: state.timeline.events.map {
             ($0.id, Color(argb: $0.colorArgb))
         })
         let markers = buildDayMarkers(state.timeline.segments, nowMillis: state.nowMillis,
                                       zone: state.zone)
 
-        ZStack(alignment: .bottomTrailing) {
-            OneDayColors.background.ignoresSafeArea()
+        ScrollViewReader { proxy in
+            ZStack(alignment: .bottomTrailing) {
+                OneDayColors.background.ignoresSafeArea()
 
-            VStack(spacing: 0) {
-                CalendarTopBar(month: visibleMonth, onBackToToday: { state.backToToday() })
-                ScrollViewReader { proxy in
+                VStack(spacing: 0) {
+                    CalendarTopBar(month: visibleMonth, onBackToToday: { state.backToToday() })
                     ScrollView {
                         LazyVStack(spacing: 0) {
                             ForEach(0..<CALENDAR_MONTH_COUNT, id: \.self) { index in
@@ -55,41 +77,61 @@ struct CalendarScreen: View {
                                     palette: palette,
                                     onOpenDay: { date in state.openDayFromCalendar(date) }
                                 )
+                                .background(GeometryReader { geo in
+                                    Color.clear.preference(
+                                        key: MonthTopPreferenceKey.self,
+                                        value: [index: geo.frame(in: .named("calendarScroll")).minY]
+                                    )
+                                })
                                 .id(index)
                             }
                         }
-                        .scrollTargetLayout()
                     }
-                    .scrollPosition(id: $scrolledIndex, anchor: .top)
-                    .onAppear {
-                        // The initial binding value normally scrolls on first layout; this is
-                        // a safety net so entering the page always lands on this month.
-                        DispatchQueue.main.async {
-                            proxy.scrollTo(CALENDAR_CENTER_INDEX, anchor: .top)
+                    .coordinateSpace(name: "calendarScroll")
+                    .onPreferenceChange(MonthTopPreferenceKey.self) { tops in
+                        guard !tops.isEmpty else { return }
+                        // The top-most visible month: largest index whose top is still above
+                        // the viewport's leading edge; otherwise the closest one below it.
+                        let above = tops.filter { $0.value <= 1 }
+                        if let hit = above.max(by: { $0.value < $1.value }) {
+                            observedTop = hit.key
+                            if visibleIndex != hit.key { visibleIndex = hit.key }
+                        } else if let first = tops.min(by: { $0.value < $1.value }) {
+                            observedTop = first.key
+                            if visibleIndex != first.key { visibleIndex = first.key }
                         }
                     }
+                    .onAppear { centerOnAppear(proxy) }
                 }
-            }
 
-            // Floating "今" button: one tap glides back to the current month.
-            Button {
-                guard scrolledIndex != CALENDAR_CENTER_INDEX else { return }
-                withAnimation(.easeOut(duration: 0.3)) {
-                    scrolledIndex = CALENDAR_CENTER_INDEX
+                // Floating "今" button: one tap glides back to the current month.
+                Button {
+                    withAnimation(.easeOut(duration: 0.3)) {
+                        proxy.scrollTo(CALENDAR_CENTER_INDEX, anchor: .top)
+                    }
+                    visibleIndex = CALENDAR_CENTER_INDEX
+                    observedTop = CALENDAR_CENTER_INDEX
+                } label: {
+                    Text("今")
+                        .font(.system(size: 19, weight: .bold))
+                        .foregroundStyle(OneDayColors.white)
+                        .frame(width: 52, height: 52)
+                        .background(OneDayColors.primary)
+                        .clipShape(Circle())
+                        .shadow(color: Color.black.opacity(0.22), radius: 10, y: 4)
                 }
-            } label: {
-                Text("今")
-                    .font(.system(size: 19, weight: .bold))
-                    .foregroundStyle(OneDayColors.white)
-                    .frame(width: 52, height: 52)
-                    .background(OneDayColors.primary)
-                    .clipShape(Circle())
-                    .shadow(color: Color.black.opacity(0.22), radius: 10, y: 4)
+                .buttonStyle(PressScaleButtonStyle(scale: 0.94))
+                .padding(.trailing, 20)
+                .padding(.bottom, 24)
             }
-            .buttonStyle(PressScaleButtonStyle(scale: 0.94))
-            .padding(.trailing, 20)
-            .padding(.bottom, 24)
         }
+    }
+}
+
+private struct MonthTopPreferenceKey: PreferenceKey {
+    static let defaultValue: [Int: CGFloat] = [:]
+    static func reduce(value: inout [Int: CGFloat], nextValue: () -> [Int: CGFloat]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
     }
 }
 

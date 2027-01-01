@@ -250,8 +250,16 @@ struct OneDaySheet<Content: View>: View {
                         content.frame(width: geo.size.width, height: height)
                     }
                 }
-                .background(OneDayColors.sheet)
                 .clipShape(UnevenRoundedRectangle(topLeadingRadius: 10, topTrailingRadius: 10))
+                // Android applies navigationBarsPadding() inside the sheet, so the sheet
+                // colour fills the whole bottom edge. On iOS the GeometryReader is bounded by
+                // the safe area, which would leave the home-indicator strip uncovered; let
+                // the sheet background bleed into it.
+                .background(
+                    OneDayColors.sheet
+                        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 10, topTrailingRadius: 10))
+                        .ignoresSafeArea(edges: .bottom)
+                )
                 .offset(y: appeared ? 0 : height)
                 .opacity(appeared ? 1 : 0)
             }
