@@ -35,7 +35,7 @@ struct CalendarPickerSheet: View {
                 Spacer().frame(height: 10)
                 HStack(spacing: 0) {
                     AuxIconButton(icon: "chevron.left", action: { month = month.addingMonths(-1) })
-                    Text("\(month.year)年\(month.month)月")
+                    Text(verbatim: "\(month.year)年\(month.month)月")
                         .font(.system(size: 17, weight: .bold))
                         .foregroundStyle(OneDayColors.ink)
                         .frame(maxWidth: .infinity)

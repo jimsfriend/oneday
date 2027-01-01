@@ -137,7 +137,7 @@ private struct CalendarTopBar: View {
                     .clipShape(Circle())
             }
             .buttonStyle(PressScaleButtonStyle(scale: 0.92))
-            Text("\(month.year)年\(month.month)月")
+            Text(verbatim: "\(month.year)年\(month.month)月")
                 .font(.system(size: 22, weight: .heavy))
                 .foregroundStyle(OneDayColors.ink)
             Spacer(minLength: 0)
@@ -177,7 +177,7 @@ private struct MonthSection: View {
 
         VStack(alignment: .leading, spacing: 0) {
             Spacer().frame(height: 14)
-            Text("\(month.year)年\(month.month)月")
+            Text(verbatim: "\(month.year)年\(month.month)月")
                 .font(.system(size: 15, weight: month == currentMonth ? .bold : .medium))
                 .foregroundStyle(OneDayColors.ink)
             Spacer().frame(height: 8)
