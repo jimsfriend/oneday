@@ -242,7 +242,7 @@ private struct SearchHeader: View {
                         .foregroundStyle(actionEnabled ? OneDayColors.primaryDark : OneDayColors.muted)
                         .lineLimit(1)
                         .padding(.horizontal, 8)
-                        .frame(minWidth: 52, height: 42)
+                        .frame(width: 52, height: 42)
                         .contentShape(RoundedRectangle(cornerRadius: 12))
                 }
                 .buttonStyle(PressScaleButtonStyle(scale: 0.96))
