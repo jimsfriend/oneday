@@ -66,6 +66,14 @@ final class AppState: ObservableObject {
     @Published var exporting = false
     @Published var categoryManagerOpen = false
 
+    /// True when launched by the Codemagic `ios-preview` workflow with a debug screen
+    /// override: skip the notification permission alert so it does not cover screenshots.
+    #if DEBUG
+    private static let isPreviewRun = ProcessInfo.processInfo.environment["ONEDAY_DEBUG_SCREEN"] != nil
+    #else
+    private static let isPreviewRun = false
+    #endif
+
     var current: AppDestination { stack.last ?? .today(date: nil) }
     var canPop: Bool { stack.count > 1 }
     var routeKey: String {
@@ -100,7 +108,9 @@ final class AppState: ObservableObject {
         ticker = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
-        NotificationManager.shared.requestAuthorization()
+        if !AppState.isPreviewRun {
+            NotificationManager.shared.requestAuthorization()
+        }
         NotificationManager.shared.onDoneAction = { [weak self] in self?.finishLive() }
     }
 
