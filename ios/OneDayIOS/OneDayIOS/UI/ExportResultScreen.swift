@@ -6,7 +6,7 @@ import UIKit
 struct ExportResultScreen: View {
     @ObservedObject var state: AppState
     let outcome: ExportOutcome
-    @State private var showShare = false
+    @State private var activeSheet: ExportResultSheet? = nil
 
     private let columnWidths: [CGFloat] = [148, 148, 104, 220, 76]
     private let headers = ["开始日期时间", "结束日期时间", "分类", "说明", "时长"]
@@ -85,10 +85,10 @@ struct ExportResultScreen: View {
             // Footer: Sheet surface with 1pt Hairline border, two equal-width AuxButtons.
             HStack(spacing: 10) {
                 AuxButton(title: "查看", icon: "folder", tone: .soft) {
-                    openExportFolder()
+                    openExportFile()
                 }
                 AuxButton(title: "分享", icon: "square.and.arrow.up", tone: .primary) {
-                    showShare = true
+                    activeSheet = .share
                 }
             }
             .padding(.horizontal, 16)
@@ -97,25 +97,30 @@ struct ExportResultScreen: View {
             .overlay(Rectangle().stroke(OneDayColors.hairline, lineWidth: 1))
         }
         .background(OneDayColors.background.ignoresSafeArea())
-        .sheet(isPresented: $showShare) {
-            ShareSheet(items: [outcome.url])
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case .preview:
+                QuickLookPreview(url: outcome.url)
+            case .share:
+                ShareSheet(items: [outcome.url])
+            }
         }
     }
 
-    /// Android openExportFolder: opens the system file browser at the export folder (never a
-    /// document picker). On iOS we ask the Files app to open the app's Documents directory;
-    /// if the system refuses, fall back to the share sheet for the generated file.
-    private func openExportFolder() {
-        let folder = outcome.url.deletingLastPathComponent()
-        let encoded = folder.path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? folder.path
-        if let url = URL(string: "shareddocuments://\(encoded)") {
-            UIApplication.shared.open(url, options: [:]) { ok in
-                if !ok { showShare = true }
-            }
-        } else {
-            showShare = true
+    /// Shows the generated workbook in Quick Look. The exported file also lives in the app's
+    /// Documents folder, which is exposed to the Files app (UIFileSharingEnabled).
+    private func openExportFile() {
+        guard FileManager.default.fileExists(atPath: outcome.url.path) else {
+            state.emit("文件已不存在，请重新导出")
+            return
         }
+        activeSheet = .preview
     }
+}
+
+private enum ExportResultSheet: String, Identifiable {
+    case preview, share
+    var id: String { rawValue }
 }
 
 private struct ExportTableRow: View {

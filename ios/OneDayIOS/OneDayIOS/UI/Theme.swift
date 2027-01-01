@@ -138,6 +138,8 @@ struct PressScaleButtonStyle: ButtonStyle {
     var duration: TimeInterval = 0.09
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            // Whole frame is tappable even where the label has transparent padding.
+            .contentShape(Rectangle())
             .scaleEffect(configuration.isPressed ? scale : 1)
             .animation(.easeOut(duration: duration), value: configuration.isPressed)
     }

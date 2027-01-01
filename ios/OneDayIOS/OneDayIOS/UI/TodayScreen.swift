@@ -1,10 +1,18 @@
 import SwiftUI
 import Combine
 
+/// Shared header-date polling clock (Android polls every 250ms). Kept outside `body` so a
+/// re-render never tears down and recreates the timer.
+private let HEADER_DATE_CLOCK = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
+
 struct TodayScreen: View {
     @ObservedObject var state: AppState
     let initialDate: ODDate?
-    @ObservedObject var controller: TimelineController
+    /// Plain reference on purpose: TimelineController publishes scroll/zoom on every gesture
+    /// frame (60x/s). Observing it here rebuilt the whole page — header, docks, canvas
+    /// representable — on every frame, which is what made taps feel unresponsive. Only the
+    /// canvas and the "NOW" chip observe it now.
+    let controller: TimelineController
     @State private var viewingDate: ODDate
     @State private var showShare = false
     @State private var showMore = false
@@ -70,27 +78,11 @@ struct TodayScreen: View {
 
             // Back-to-now chip + TimerDock: hidden in multi-select (Android shows the edit dock).
             if state.timeEditMode == nil && !state.shareCapture {
-                if !controller.nowVisible {
-                    Button { controller.goToNow(state.nowMillis) } label: {
-                        HStack(spacing: 6) {
-                            Circle().fill(OneDayColors.ink).frame(width: 7, height: 7)
-                            Text("NOW")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(OneDayColors.ink)
-                        }
-                        .frame(height: 34)
-                        .padding(.horizontal, 12)
-                        .background(OneDayColors.sun)
-                        .clipShape(RoundedRectangle(cornerRadius: 18))
-                        .overlay(RoundedRectangle(cornerRadius: 18)
-                            .stroke(OneDayColors.ink.opacity(0.08), lineWidth: 1))
-                        .shadow(color: OneDayColors.scrim, radius: 2, y: 1)
-                    }
-                    .buttonStyle(PressScaleButtonStyle(scale: 0.94))
+                BackToNowChip(controller: controller,
+                              onTap: { controller.goToNow(state.nowMillis) })
                     .padding(.leading, 12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.bottom, 20)
-                }
 
                 // Android TimerDock: 190x62pt, centred in the lane right of the 92pt hour rail.
                 TimerDock(liveStart: liveSegment?.startMillis ?? state.nowMillis,
@@ -146,7 +138,7 @@ struct TodayScreen: View {
         .onChange(of: state.pendingScrollDate) { _, pending in
             if pending != nil { handlePendingScroll() }
         }
-        .onReceive(Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()) { _ in
+        .onReceive(HEADER_DATE_CLOCK) { _ in
             // Header date follows the centre of the viewport, so scrolling across midnight
             // updates it naturally (Android LaunchedEffect polling every 250ms).
             guard controller.isReady, controller.viewportSize.height > 1 else { return }
@@ -168,6 +160,45 @@ struct TodayScreen: View {
                 controller.animateToMillis(dayStartMillis(date, state.zone), viewportFraction: 0)
             }
         }
+    }
+}
+
+/// Floating "NOW" pill shown only while the current moment is scrolled out of view.
+/// Subscribes to `nowVisible` with `removeDuplicates`, so per-frame scroll updates never
+/// re-render this button or the page around it.
+private struct BackToNowChip: View {
+    let controller: TimelineController
+    let onTap: () -> Void
+    @State private var visible: Bool
+
+    init(controller: TimelineController, onTap: @escaping () -> Void) {
+        self.controller = controller
+        self.onTap = onTap
+        _visible = State(initialValue: controller.nowVisible)
+    }
+
+    var body: some View {
+        Group {
+            if visible {
+                Button(action: onTap) {
+                    HStack(spacing: 6) {
+                        Circle().fill(OneDayColors.ink).frame(width: 7, height: 7)
+                        Text("NOW")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(OneDayColors.ink)
+                    }
+                    .frame(height: 34)
+                    .padding(.horizontal, 12)
+                    .background(OneDayColors.sun)
+                    .clipShape(RoundedRectangle(cornerRadius: 18))
+                    .overlay(RoundedRectangle(cornerRadius: 18)
+                        .stroke(OneDayColors.ink.opacity(0.08), lineWidth: 1))
+                    .shadow(color: OneDayColors.scrim, radius: 2, y: 1)
+                }
+                .buttonStyle(PressScaleButtonStyle(scale: 0.94))
+            }
+        }
+        .onReceive(controller.$nowVisible.removeDuplicates()) { visible = $0 }
     }
 }
 

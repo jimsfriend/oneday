@@ -53,9 +53,6 @@ final class AppState: ObservableObject {
     /// Direction of the last stack change, so page transitions slide the same way as Android.
     @Published var forward = true
     @Published var pendingScrollDate: ODDate? = nil
-    // Not @Published: updated on every calendar scroll frame and only read when Calendar
-    // appears (Android keeps it in a plain var in AppRoot for the same reason).
-    var calendarIndex: Int = 50000
     @Published var shareCapture = false
     let timelineController: TimelineController
     @Published var toast: String? = nil

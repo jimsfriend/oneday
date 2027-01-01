@@ -358,10 +358,17 @@ func dashedRoundedRectPath(_ rect: CGRect, radius: CGFloat, dash: CGFloat, gap: 
     return path
 }
 
+/// Shared once-a-second follow tick. Creating a fresh `Timer.publish` inside `body` re-created
+/// and re-subscribed the timer on every re-render (dozens of times a second while panning),
+/// starving the main run loop and making buttons feel laggy.
+private let CANVAS_FOLLOW_TICK = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
 /// SwiftUI Canvas rendering of the continuous timeline (TodayTimeline / SearchRoute shared).
+/// Deliberately does NOT observe `controller`: the inner TimelineDrawView does, so a pan/zoom
+/// frame only re-renders the canvas instead of this wrapper, its gesture host and the page.
 struct TimelineCanvasView: View {
     @ObservedObject var state: AppState
-    @ObservedObject var controller: TimelineController
+    let controller: TimelineController
     var zone: TimeZone
     var segments: [TimeSegment]
     var events: [EventType]
@@ -410,7 +417,7 @@ struct TimelineCanvasView: View {
             controller.onSizeChanged(size, initialMinute: initialMinute, nowMillis: nowMillis)
             if minZoomFit { controller.zoomToStop(0, focusY: Float(size.height) / 2) }
         })
-        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
+        .onReceive(CANVAS_FOLLOW_TICK) { _ in
             controller.autoFollow(nowMillis)
         }
     }
@@ -421,7 +428,7 @@ struct TimelineCanvasView: View {
 /// with a simultaneous UIPanGestureRecognizer delivered inconsistent centroid / scale
 /// frames when fingers landed or lifted, which caused occasional jumps during pinch.
 private struct TimelineGestureHost: UIViewRepresentable {
-    @ObservedObject var controller: TimelineController
+    let controller: TimelineController
     let clips: () -> [DayClip]
     let onTap: (DayClip) -> Void
     let onLongPress: (DayClip) -> Void
