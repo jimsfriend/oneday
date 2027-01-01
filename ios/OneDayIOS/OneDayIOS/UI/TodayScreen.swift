@@ -174,6 +174,8 @@ private struct TodayHeader: View {
             } label: {
                 AuxIconGlyph(icon: "ellipsis")
             }
+            .menuStyle(.borderlessButton)
+            .buttonStyle(.plain)
         }
         .padding(.leading, 16)
         .padding(.trailing, 10)
@@ -188,7 +190,6 @@ private struct TimerDock: View {
     let liveStart: Int64
     let nowMillis: Int64
     let onAdd: () -> Void
-    @State private var pressed = false
     @State private var pulse = false
 
     var body: some View {
@@ -223,12 +224,7 @@ private struct TimerDock: View {
                     .stroke(Color.white.opacity(0.75), lineWidth: 1.5))
                 .shadow(color: OneDayColors.primary.opacity(0.28), radius: 14, y: 4)
             }
-            .buttonStyle(.plain)
-            .scaleEffect(pressed ? 0.94 : 1)
-            .animation(.easeOut(duration: 0.11), value: pressed)
-            .simultaneousGesture(DragGesture(minimumDistance: 0)
-                .onChanged { _ in pressed = true }
-                .onEnded { _ in pressed = false })
+            .buttonStyle(PressScaleButtonStyle(scale: 0.94, duration: 0.11))
         }
         .onAppear {
             withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true)) { pulse = true }

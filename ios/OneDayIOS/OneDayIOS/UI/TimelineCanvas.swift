@@ -32,26 +32,49 @@ final class TimelineController: ObservableObject {
     var chipLeftPx: Float { railWidthPx + 16 }
     var usableHeightPx: Float { max(1, Float(viewportSize.height) - 2 * verticalInsetPx) }
 
+    private let maxScrollAbs: Float = 8_000_000
+    private let maxTimeOffsetMs: Int64 = 3_153_600_000_000 // ±100 years, Int64-safe
+
     var stops: [Float] {
         let fit = max(0.4, baseFitPxPerMinute)
         return stopMultipliers.map { fit * $0 }
     }
+    private var safeMinScale: Float { min(stops[0], stops[stops.count - 1]) }
+    private var safeMaxScale: Float { max(stops[0], stops[stops.count - 1]) }
+
+    private func sanitizeScale(_ s: Float) -> Float {
+        guard s.isFinite, s > 0 else { return max(0.4, baseFitPxPerMinute) }
+        return s.clamped(to: safeMinScale...safeMaxScale)
+    }
+    private func sanitizeScroll(_ s: Float) -> Float {
+        guard s.isFinite else { return 0 }
+        return s.clamped(to: -maxScrollAbs...maxScrollAbs)
+    }
 
     func yForMinute(_ minute: Float) -> Float {
-        verticalInsetPx + minute * pxPerMinute - scrollY
+        let raw = verticalInsetPx + minute * pxPerMinute - scrollY
+        guard raw.isFinite else { return verticalInsetPx }
+        return raw.clamped(to: -100_000...100_000)
     }
     func yForMillis(_ millis: Int64) -> Float {
         yForMinute(Float(millis - anchorMillis) / 60_000)
     }
     func minuteForY(_ y: Float) -> Float {
-        (scrollY + (y - verticalInsetPx)) / pxPerMinute
+        guard pxPerMinute > 0 else { return 0 }
+        let raw = (scrollY + (y - verticalInsetPx)) / pxPerMinute
+        return raw.isFinite ? raw : 0
     }
     func millisForY(_ y: Float) -> Int64 {
-        anchorMillis + Int64((minuteForY(y) * 60_000).rounded())
+        let offset = (minuteForY(y) * 60_000).rounded()
+        guard offset.isFinite else { return anchorMillis }
+        return anchorMillis + Int64(offset.clamped(to: Float(-maxTimeOffsetMs)...Float(maxTimeOffsetMs)))
     }
     func visibleRange(nowMillis: Int64) -> (Int64, Int64) {
         let from = millisForY(-60)
         let to = millisForY(Float(viewportSize.height) + 60)
+        // When pinched far away from "now", growing the range back to nowMillis would
+        // generate hundreds of virtual slots in one frame; keep the viewport range only.
+        if to - from > 3 * TIMELINE_LENGTH_MS { return (from, to) }
         return (min(from, nowMillis), max(to, nowMillis))
     }
 
@@ -62,13 +85,13 @@ final class TimelineController: ObservableObject {
         if baseFitPxPerMinute == 0 { baseFitPxPerMinute = fit }
         if !initialized {
             initialized = true
-            pxPerMinute = fit
+            pxPerMinute = sanitizeScale(fit)
             // Preserve the initial "now" framing at 68% of the viewport (Android default).
-            scrollY = initialMinute * fit - usableHeightPx * 0.68
+            scrollY = sanitizeScroll(initialMinute * fit - usableHeightPx * 0.68)
             isFollowing = false
         } else {
-            let s = stops
-            pxPerMinute = pxPerMinute.clamped(to: min(s[0], s[s.count - 1])...max(s[0], s[s.count - 1]))
+            pxPerMinute = sanitizeScale(pxPerMinute)
+            scrollY = sanitizeScroll(scrollY)
         }
         syncNow(nowMillis)
     }
@@ -103,7 +126,7 @@ final class TimelineController: ObservableObject {
                 guard let self = self else { return }
                 let p = min(1, now.timeIntervalSince(start) / duration)
                 let eased = 1 - pow(1 - p, 3)
-                self.scrollY = from + (target - from) * Float(eased)
+                self.scrollY = self.sanitizeScroll(from + (target - from) * Float(eased))
                 self.updateNowVisibility()
                 if p >= 1 { self.cancelMotion() }
             }
@@ -122,7 +145,7 @@ final class TimelineController: ObservableObject {
         guard isFollowing, motionCancellable == nil, pxPerMinute > stops.first! + 0.01 else { return }
         let limit = Float(viewportSize.height) - verticalInsetPx - 10
         let y = yForMinute(currentNowMinute)
-        if y > limit { scrollY += y - limit; updateNowVisibility() }
+        if y > limit { scrollY = sanitizeScroll(scrollY + y - limit); updateNowVisibility() }
     }
 
     /// Unbounded pan, matching Android TimelineController.panByPixels.
@@ -130,7 +153,7 @@ final class TimelineController: ObservableObject {
         guard initialized, pxPerMinute > 0 else { return }
         cancelMotion()
         isFollowing = false
-        scrollY -= dy
+        scrollY = sanitizeScroll(scrollY - dy)
         updateNowVisibility()
     }
 
@@ -139,36 +162,36 @@ final class TimelineController: ObservableObject {
     /// and [panY] is this frame's centroid delta. Using the current centroid here as well would
     /// subtract panY twice and make the content drift/jump continuously during pinch.
     func onPinch(anchorCentroid: CGPoint, panY: CGFloat, zoom: CGFloat) {
-        guard initialized, pxPerMinute > 0, zoom > 0 else { return }
+        guard initialized, pxPerMinute > 0, zoom > 0, zoom.isFinite else { return }
         cancelMotion()
         isFollowing = false
-        let oldScale = pxPerMinute
+        let oldScale = sanitizeScale(pxPerMinute)
         let contentY = scrollY + (Float(anchorCentroid.y) - verticalInsetPx)
         let anchorTime = contentY / oldScale
-        let s = stops
-        let newScale = (oldScale * Float(zoom)).clamped(to: min(s[0], s[s.count - 1])...max(s[0], s[s.count - 1]))
+        let newScale = sanitizeScale(oldScale * Float(zoom))
         pxPerMinute = newScale
-        scrollY = anchorTime * newScale - (Float(anchorCentroid.y) - verticalInsetPx) - Float(panY)
+        scrollY = sanitizeScroll(anchorTime * newScale -
+                                 (Float(anchorCentroid.y) - verticalInsetPx) - Float(panY))
         updateNowVisibility()
     }
 
     /// Natural decay fling matching Android exponentialDecay(frictionMultiplier = 1.1).
     func fling(velocityY: Float) {
-        guard initialized, abs(velocityY) > 40 else { return }
+        guard initialized, velocityY.isFinite, abs(velocityY) > 40 else { return }
         isFollowing = false
-        let target = scrollY - velocityY * 0.18
+        let target = sanitizeScroll(scrollY - velocityY * 0.18)
         animateScroll(to: target, duration: 0.34)
     }
 
     func zoom(factor: Float, focusY: Float) {
-        guard initialized else { return }
+        guard initialized, factor.isFinite else { return }
         cancelMotion()
-        let minScale = frozenNow == nil ? stops[0] : baseFitPxPerMinute
-        let maxScale = stops[stops.count - 1]
+        let minScale = frozenNow == nil ? safeMinScale : max(baseFitPxPerMinute, safeMinScale)
+        let maxScale = safeMaxScale
         let contentMinute = minuteForY(focusY)
         let next = (pxPerMinute * factor).clamped(to: min(minScale, maxScale)...max(minScale, maxScale))
         pxPerMinute = next
-        scrollY = contentMinute * next - (focusY - verticalInsetPx)
+        scrollY = sanitizeScroll(contentMinute * next - (focusY - verticalInsetPx))
         isFollowing = false
         updateNowVisibility()
     }
@@ -177,10 +200,10 @@ final class TimelineController: ObservableObject {
         let s = stops
         guard !s.isEmpty else { return }
         cancelMotion()
-        let target = s[index.clamped(to: 0...(s.count - 1))]
+        let target = sanitizeScale(s[index.clamped(to: 0...(s.count - 1))])
         let contentMinute = minuteForY(focusY)
         pxPerMinute = target
-        scrollY = contentMinute * target - (focusY - verticalInsetPx)
+        scrollY = sanitizeScroll(contentMinute * target - (focusY - verticalInsetPx))
         updateNowVisibility()
     }
 
@@ -197,13 +220,13 @@ final class TimelineController: ObservableObject {
         let lo = min(minPpm, stops[stops.count - 1])
         let hi = max(minPpm, stops[stops.count - 1])
         let targetPpm = (minHeightPt / durationMinutes).clamped(to: lo...hi)
-        pxPerMinute = targetPpm
+        pxPerMinute = sanitizeScale(targetPpm)
         isFollowing = false
         let centerMillis = (startMillis + endMillis) / 2
         let centerMinute = Float(centerMillis - anchorMillis) / 60_000
         let targetY = Float(viewportSize.height) * viewportFraction
         let dest = centerMinute * pxPerMinute - (targetY - verticalInsetPx)
-        animateScroll(to: dest, duration: 0.28)
+        animateScroll(to: sanitizeScroll(dest), duration: 0.28)
     }
 
     /// Finest natural step whose pixel spacing is at least [minGap], or 0 if none fits.
@@ -231,13 +254,15 @@ final class TimelineController: ObservableObject {
 /// SwiftUI GraphicsContext.stroke has no dash parameter, so we emit short line segments
 /// along the rounded perimeter. Shared by the timeline's live chip and the edit sheet.
 func dashedRoundedRectPath(_ rect: CGRect, radius: CGFloat, dash: CGFloat, gap: CGFloat) -> Path {
+    guard rect.origin.x.isFinite, rect.origin.y.isFinite,
+          rect.size.width.isFinite, rect.size.height.isFinite else { return Path() }
     let w = max(2, rect.width), h = max(2, rect.height)
-    let r = min(max(0, radius), min(w, h) / 2)
+    let r = min(max(0, radius.isFinite ? radius : 0), min(w, h) / 2)
     let straightW = w - 2 * r
     let straightH = h - 2 * r
     let arcLen = CGFloat.pi * r / 2
     let total = 2 * straightW + 2 * straightH + 4 * arcLen
-    guard total > 0 else { return Path() }
+    guard total > 0, total.isFinite else { return Path() }
 
     func point(at s0: CGFloat) -> CGPoint {
         var s = s0.truncatingRemainder(dividingBy: total)
@@ -271,7 +296,8 @@ func dashedRoundedRectPath(_ rect: CGRect, radius: CGFloat, dash: CGFloat, gap: 
 
     var path = Path()
     var s: CGFloat = 0
-    let step: CGFloat = 2.5
+    // Cap sampled path points at ~2000 per outline even when a chip is very tall.
+    let step: CGFloat = max(2.5, total / 2000)
     while s < total {
         let e = min(s + max(1, dash), total)
         path.move(to: point(at: s))
@@ -685,7 +711,9 @@ private struct TimelineDrawView: View {
                     if sStep > 0 && sStep < 60 {
                         let base = controller.anchorMillis + tick * MINUTE_MS
                         var sec = 0
-                        while sec < 60 {
+                        var secGuard = 0
+                        while sec < 60 && secGuard < 120 {
+                            secGuard += 1
                             let sy = controller.yForMillis(base + Int64(sec) * 1000)
                             if sy >= inset && sy <= h - inset && sec % 60 != 0 {
                                 let secLabeled = sec % sLabel == 0
@@ -720,7 +748,10 @@ private struct TimelineDrawView: View {
             let clips = clipsForRangeWithGaps(segments, from: from, to: to,
                                               nowMillis: nowMillis, anchorMillis: controller.anchorMillis)
             let eventsById = Dictionary(uniqueKeysWithValues: events.map { ($0.id, $0) })
+            var drawn = 0
             for clip in clips {
+                if drawn >= 120 { break }
+                drawn += 1
                 let seg = clip.segment
                 // Future time stays visually blank (Android: no virtual chip), but the
                 // gesture host keeps a tap target so future time can still be pre-recorded.

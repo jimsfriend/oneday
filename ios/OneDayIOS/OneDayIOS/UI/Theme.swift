@@ -130,6 +130,19 @@ enum AuxButtonTone {
     }
 }
 
+/// Press feedback driven by ButtonStyle.isPressed. A DragGesture(minimumDistance: 0)
+/// attached with simultaneousGesture claims the touch on touch-down and competes with
+/// Button's own tap gesture, which made buttons feel unresponsive or delayed.
+struct PressScaleButtonStyle: ButtonStyle {
+    let scale: CGFloat
+    var duration: TimeInterval = 0.09
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? scale : 1)
+            .animation(.easeOut(duration: duration), value: configuration.isPressed)
+    }
+}
+
 /// Mirrors Android ui/components/OneDayButtons.kt: 48pt tall, 14pt corners, 14.5pt extra-bold,
 /// 18pt icon, 6pt gap, 0.97 press scale. `tone` defaults to `.soft` exactly like Android.
 struct AuxButton: View {
@@ -139,7 +152,6 @@ struct AuxButton: View {
     var disabled: Bool = false
     var height: CGFloat = 48
     let action: () -> Void
-    @State private var pressed = false
 
     var body: some View {
         Button(action: action) {
@@ -152,13 +164,8 @@ struct AuxButton: View {
             .foregroundStyle(disabled ? tone.disabledInk : tone.ink)
             .clipShape(RoundedRectangle(cornerRadius: 14))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleButtonStyle(scale: 0.97))
         .disabled(disabled)
-        .scaleEffect(pressed && !disabled ? 0.97 : 1)
-        .animation(.easeOut(duration: 0.09), value: pressed)
-        .simultaneousGesture(DragGesture(minimumDistance: 0)
-            .onChanged { _ in pressed = true }
-            .onEnded { _ in pressed = false })
     }
 }
 
@@ -168,7 +175,6 @@ struct AuxIconButton: View {
     var tone: AuxButtonTone = .soft
     var disabled: Bool = false
     let action: () -> Void
-    @State private var pressed = false
 
     var body: some View {
         Button(action: action) {
@@ -179,13 +185,8 @@ struct AuxIconButton: View {
                 .foregroundStyle(disabled ? tone.disabledInk : tone.ink)
                 .clipShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleButtonStyle(scale: 0.92))
         .disabled(disabled)
-        .scaleEffect(pressed && !disabled ? 0.92 : 1)
-        .animation(.easeOut(duration: 0.09), value: pressed)
-        .simultaneousGesture(DragGesture(minimumDistance: 0)
-            .onChanged { _ in pressed = true }
-            .onEnded { _ in pressed = false })
     }
 }
 

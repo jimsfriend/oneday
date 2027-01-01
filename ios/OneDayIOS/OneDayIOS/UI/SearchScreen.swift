@@ -139,7 +139,6 @@ struct SearchScreen: View {
             }
         }
         .onChange(of: submittedQuery) { _ in syncActiveHit() }
-        .onChange(of: hits) { _ in syncActiveHit() }
         .onChange(of: activeId) { _ in focusActiveHit() }
     }
 
@@ -148,6 +147,8 @@ struct SearchScreen: View {
         guard !trimmed.isEmpty else { return }
         submittedQuery = trimmed
         focused = false
+        syncActiveHit()
+        focusActiveHit()
     }
 
     private func syncActiveHit() {
@@ -196,8 +197,10 @@ private struct SearchHeader: View {
                         .frame(width: 32, height: 32)
                         .background(OneDayColors.field)
                         .clipShape(Circle())
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressScaleButtonStyle(scale: 0.92))
                 Spacer().frame(width: 8)
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass")
@@ -239,11 +242,12 @@ private struct SearchHeader: View {
                         .foregroundStyle(actionEnabled ? OneDayColors.primaryDark : OneDayColors.muted)
                         .lineLimit(1)
                         .padding(.horizontal, 8)
-                        .frame(height: 42)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .frame(minWidth: 52, height: 42)
+                        .contentShape(RoundedRectangle(cornerRadius: 12))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressScaleButtonStyle(scale: 0.96))
                 .disabled(!actionEnabled)
+                .id(actionEnabled)
             }
             .padding(.horizontal, 12)
             .frame(height: 46)
