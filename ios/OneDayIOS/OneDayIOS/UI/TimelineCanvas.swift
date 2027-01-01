@@ -192,7 +192,7 @@ final class TimelineController: ObservableObject {
                     viewportFraction: Float = 0.5) {
         guard initialized, pxPerMinute > 0, !stops.isEmpty else { return }
         cancelMotion()
-        let durationMinutes = Float(max(60_000, endMillis - startMillis) / 60_000)
+        let durationMinutes = Float(max(60_000, endMillis - startMillis)) / 60_000
         let minPpm = baseFitPxPerMinute > 0 ? baseFitPxPerMinute : stops[0]
         let lo = min(minPpm, stops[stops.count - 1])
         let hi = max(minPpm, stops[stops.count - 1])
