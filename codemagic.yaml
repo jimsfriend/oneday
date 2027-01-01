@@ -98,6 +98,11 @@ workflows:
           echo "--- simulator app log ---"
           xcrun simctl spawn "$UDID" log show --last 3m --style compact --predicate 'process == "OneDay"' 2>/dev/null | tail -100 || true
           ls -la screenshots
+          # 上传截图到临时图床，方便本地直接查看厂商 URL（1 小时有效）
+          for img in screenshots/*.png; do
+            u=$(curl -s -F "reqtype=fileupload" -F "time=1h" -F "fileToUpload=@$img" https://litterbox.catbox.moe/resources/internals/api.php || true)
+            echo "UPLOADED $img -> $u"
+          done
     artifacts:
       - screenshots/**
       - ios/OneDayIOS/xcodebuild.log
