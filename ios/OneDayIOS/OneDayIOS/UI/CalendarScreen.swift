@@ -13,12 +13,10 @@ let CALENDAR_CENTER_INDEX = CALENDAR_MONTH_RADIUS
 struct CalendarScreen: View {
     @ObservedObject var state: AppState
     @State private var anchorMonth: ODDate
-    /// Month index currently at the top of the viewport, derived from real layout frames
-    /// (never from an estimate), so the header always matches what is on screen.
+    /// Month index currently at the top of the viewport, derived from measured layout frames
+    /// so the header always matches what is on screen.
     @State private var visibleIndex: Int = CALENDAR_CENTER_INDEX
-    /// Index the initial centring loop last observed; nil until the first layout pass.
-    @State private var observedTop: Int? = nil
-    @State private var centering = false
+    @State private var didStartCentering = false
 
     init(state: AppState) {
         self.state = state
@@ -30,18 +28,14 @@ struct CalendarScreen: View {
         anchorMonth.addingMonths(index - CALENDAR_CENTER_INDEX)
     }
 
-    /// LazyVStack estimates offsets for unrealised rows, so a single scrollTo(centre) can land
-    /// a few months off. Re-issue it until the measured top index is the centre month.
-    private func centerOnAppear(_ proxy: ScrollViewProxy) {
-        guard !centering else { return }
-        centering = true
-        let delays: [Double] = [0.05, 0.18, 0.36, 0.65]
-        for delay in delays {
+    /// LazyVStack estimates offsets for unrealised rows, so one scrollTo(centre) can land a
+    /// few months off. Re-issue it a few times as rows get measured; each call is idempotent.
+    private func startCentering(_ proxy: ScrollViewProxy) {
+        guard !didStartCentering else { return }
+        didStartCentering = true
+        for delay in [0.05, 0.20, 0.45, 0.80] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                let atCentre = observedTop == CALENDAR_CENTER_INDEX && visibleIndex == CALENDAR_CENTER_INDEX
-                if atCentre { return }
                 proxy.scrollTo(CALENDAR_CENTER_INDEX, anchor: .top)
-                visibleIndex = CALENDAR_CENTER_INDEX
             }
         }
     }
@@ -86,18 +80,17 @@ struct CalendarScreen: View {
                     .coordinateSpace(name: "calendarScroll")
                     .onPreferenceChange(MonthTopPreferenceKey.self) { tops in
                         guard !tops.isEmpty else { return }
-                        // The top-most visible month: largest index whose top is still above
-                        // the viewport's leading edge; otherwise the closest one below it.
+                        // Top-most visible month: the largest index whose top is still above the
+                        // viewport's leading edge, otherwise the closest one below it. Only write
+                        // state when the value actually changes to avoid a preference/state loop.
                         let above = tops.filter { $0.value <= 1 }
-                        if let hit = above.max(by: { $0.value < $1.value }) {
-                            observedTop = hit.key
-                            if visibleIndex != hit.key { visibleIndex = hit.key }
-                        } else if let first = tops.min(by: { $0.value < $1.value }) {
-                            observedTop = first.key
-                            if visibleIndex != first.key { visibleIndex = first.key }
+                        let top = above.max(by: { $0.value < $1.value })?.key
+                            ?? tops.min(by: { $0.value < $1.value })?.key
+                        if let idx = top, idx != visibleIndex {
+                            visibleIndex = idx
                         }
                     }
-                    .onAppear { centerOnAppear(proxy) }
+                    .onAppear { startCentering(proxy) }
                 }
 
                 // Floating "今" button: one tap glides back to the current month.
@@ -105,8 +98,6 @@ struct CalendarScreen: View {
                     withAnimation(.easeOut(duration: 0.3)) {
                         proxy.scrollTo(CALENDAR_CENTER_INDEX, anchor: .top)
                     }
-                    visibleIndex = CALENDAR_CENTER_INDEX
-                    observedTop = CALENDAR_CENTER_INDEX
                 } label: {
                     Text("今")
                         .font(.system(size: 19, weight: .bold))
