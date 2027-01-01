@@ -242,7 +242,7 @@ struct OneDaySheet<Content: View>: View {
                     .onTapGesture { onDismiss() }
                 Group {
                     if fixedHeightFraction == nil {
-                        content.frame(width: geo.size.width, maxHeight: maxH)
+                        content.frame(width: geo.size.width).frame(maxHeight: maxH)
                     } else {
                         content.frame(width: geo.size.width, height: height)
                     }
