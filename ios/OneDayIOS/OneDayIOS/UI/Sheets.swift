@@ -43,6 +43,8 @@ struct CategoryGrid: View {
                         .frame(maxWidth: .infinity, minHeight: 36)
                         .background(isSelected ? Color(argb: event.colorArgb) : Color(hex: 0xFFFAF7FE))
                         .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10)
+                            .stroke(isSelected ? Color.clear : Color(hex: 0xFFEEE6F8), lineWidth: 0.5))
                     }
                     .buttonStyle(.plain)
                 }
@@ -114,7 +116,7 @@ struct AddClipSheet: View {
             endMillis: $endMillis,
             originalStart: draft.startMillis,
             frozenEnd: draft.endMillis,
-            live: false,
+            live: draft.isLiveRange,
             onClose: { state.cancelAddClip() },
             onSave: {
                 let end = endMillis ?? draft.endMillis
@@ -136,7 +138,6 @@ private struct ClipFormContent: View {
     let onClose: () -> Void
     let onSave: () -> Void
 
-    @State private var showCategoryManager = false
     @State private var dragging = false
     @State private var activeHandle: Int? = nil
 
@@ -161,7 +162,7 @@ private struct ClipFormContent: View {
                         Text("完成的事情")
                             .font(.system(size: 12.5, weight: .heavy))
                             .foregroundStyle(OneDayColors.ink)
-                        Button { showCategoryManager = true } label: {
+                        Button { state.categoryManagerOpen = true } label: {
                             HStack(spacing: 3) {
                                 Image(systemName: "square.and.pencil")
                                     .font(.system(size: 13, weight: .semibold))
@@ -183,7 +184,7 @@ private struct ClipFormContent: View {
                         Text("说明信息")
                             .font(.system(size: 12.5, weight: .heavy))
                             .foregroundStyle(OneDayColors.ink)
-                        TextField("写点什么…", text: $note, axis: .vertical)
+                        TextField("说明信息", text: $note, axis: .vertical)
                             .font(.system(size: 15, weight: .medium))
                             .foregroundStyle(OneDayColors.ink)
                             .padding(.horizontal, 14)
@@ -191,6 +192,9 @@ private struct ClipFormContent: View {
                             .frame(height: 110, alignment: .top)
                             .background(OneDayColors.field)
                             .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .onChange(of: note) { _, value in
+                                if value.count > 300 { note = String(value.prefix(300)) }
+                            }
                     }
 
                     // 3 · Time range: "时长(x)" + 46pt RangeTrack + two bounds below, pinned to handles
@@ -263,7 +267,6 @@ private struct ClipFormContent: View {
             .background(OneDayColors.sheet)
         }
         .background(OneDayColors.sheet)
-        .sheet(isPresented: $showCategoryManager) { CategoryManageScreen(state: state) }
     }
 }
 
@@ -293,7 +296,7 @@ private struct RangeTrack: View {
             let eFrac = CGFloat(Double(curEnd - baseStart) / Double(total))
             let x1 = (sFrac * width).clamped(to: 0...width)
             let x2 = max(x1 + 2, eFrac * width).clamped(to: 0...width)
-            let fill = color ?? (live ? OneDayColors.liveFill : OneDayColors.undefinedFill.opacity(0.55))
+            let fill = color ?? (live ? OneDayColors.liveFill : OneDayColors.undefinedFill.opacity(0.38))
             let startMin = baseStart
             let startMax = max(baseStart, curEnd - MIN_SEGMENT_DURATION_MS)
             let endMin = min(baseEnd, max(baseStart, startMillis + MIN_SEGMENT_DURATION_MS))
@@ -304,13 +307,13 @@ private struct RangeTrack: View {
                 ZStack(alignment: .leading) {
                     RoundedRectangle(cornerRadius: 11).fill(fill)
                     if color == nil {
-                        // Android RangeTrack: 2dp dashed LiveBorder for live, 1.4dp dashed
-                        // UndefinedBorder for an unselected chip (7dp / 5dp dashes).
+                        // Android RangeTrack: live = LiveBorder 2pt dashed 7/5; unselected chip
+                        // ("待编辑") = UndefinedBorder 1.1pt dashed 6/5 on a 0.38 grey body.
                         let stroke = live ? OneDayColors.liveBorder : OneDayColors.undefinedBorder
-                        let lineW: CGFloat = live ? 2 : 1.4
+                        let lineW: CGFloat = live ? 2 : 1.1
                         dashedRoundedRectPath(
                             CGRect(x: 1, y: 1, width: max(2, (x2 - x1) - 2), height: 44),
-                            radius: 10, dash: 7, gap: 5
+                            radius: 10, dash: live ? 7 : 6, gap: 5
                         )
                         .stroke(stroke, lineWidth: lineW)
                     }
@@ -440,45 +443,106 @@ private struct RangeHandle: UIViewRepresentable {
 
 // MARK: - Merge source picker
 
+/// Android MergeSourceDialog: Material3 AlertDialog (rounded 10pt, Sheet surface, title
+/// 17pt ExtraBold, muted body copy, Field candidate rows with 12pt colour dot, range + note,
+/// trailing 16pt chevron) and a single Soft "取消" button. Rendered as a centred overlay card.
 struct MergeSourceDialog: View {
     @ObservedObject var state: AppState
     let ids: [String]
-    @Environment(\.dismiss) private var dismiss
+
+    private var candidates: [TimeSegment] {
+        state.timeline.segments
+            .filter { !$0.isBlankSlot && ids.contains($0.id) }
+            .sorted { $0.startMillis < $1.startMillis }
+    }
 
     var body: some View {
-        let candidates = state.timeline.segments.filter { ids.contains($0.id) }
-        NavigationStack {
-            List {
-                ForEach(candidates) { seg in
-                    let cat = seg.displayEvent(Dictionary(uniqueKeysWithValues: state.timeline.events.map { ($0.id, $0) }))
-                    Button {
-                        state.confirmMerge(sourceId: seg.id)
-                        dismiss()
-                    } label: {
-                        HStack {
-                            Circle().fill(cat.map { Color(argb: $0.colorArgb) } ?? OneDayColors.undefinedBorder)
-                                .frame(width: 10, height: 10)
-                            VStack(alignment: .leading) {
-                                Text(cat?.name ?? "未记录").font(.system(size: 14, weight: .semibold))
-                                if !seg.note.isEmpty {
-                                    Text(seg.note).font(.system(size: 12)).foregroundStyle(OneDayColors.muted)
-                                }
-                            }
-                            Spacer()
-                            Text(formatRange(seg.startMillis, seg.endOr(state.nowMillis), state.zone))
-                                .font(.system(size: 12)).foregroundStyle(OneDayColors.muted)
+        ZStack {
+            Color.black.opacity(0.45)
+                .ignoresSafeArea()
+                .onTapGesture { state.mergeChoice = nil }
+
+            VStack(alignment: .leading, spacing: 0) {
+                Text("合并后保留哪一段的数据？")
+                    .font(.system(size: 17, weight: .heavy))
+                    .foregroundStyle(OneDayColors.ink)
+                Spacer().frame(height: 12)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("分类为单选，合并后只继承所选一段的分类与说明信息，中间被跨过的片段会被覆盖。")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(OneDayColors.muted)
+                            .lineSpacing(4)
+                            .fixedSize(horizontal: false, vertical: true)
+                        ForEach(candidates) { seg in
+                            candidateRow(seg)
                         }
                     }
                 }
-            }
-            .navigationTitle("选择合并后保留的分类与说明")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("取消") { state.mergeChoice = nil; dismiss() }
+                .frame(maxHeight: 320)
+                Spacer().frame(height: 14)
+                HStack {
+                    Spacer()
+                    Button {
+                        state.mergeChoice = nil
+                    } label: {
+                        Text("取消")
+                            .font(.system(size: 14.5, weight: .heavy))
+                            .foregroundStyle(OneDayColors.ink)
+                            .padding(.horizontal, 20)
+                            .frame(height: 48)
+                            .background(OneDayColors.field)
+                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                    }
+                    .buttonStyle(PressScaleButtonStyle(scale: 0.97))
                 }
             }
+            .padding(.horizontal, 22)
+            .padding(.top, 22)
+            .padding(.bottom, 18)
+            .background(OneDayColors.sheet)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .padding(.horizontal, 24)
         }
-        .presentationDetents([.medium, .large])
+    }
+
+    @ViewBuilder
+    private func candidateRow(_ seg: TimeSegment) -> some View {
+        let eventById = Dictionary(uniqueKeysWithValues: state.timeline.events.map { ($0.id, $0) })
+        let segEnd = seg.endMillis ?? seg.startMillis
+        let primary = seg.displayEvent(eventById)
+        let color: Color = primary.map { Color(argb: $0.colorArgb) } ?? OneDayColors.undefinedFill
+        let category = primary?.name ?? "仅说明"
+        let noteText = seg.note.trimmingCharacters(in: .whitespacesAndNewlines)
+        let suffix = noteText.isEmpty ? "" : " · \(noteText)"
+        Button {
+            state.confirmMerge(sourceId: seg.id)
+        } label: {
+            HStack(spacing: 0) {
+                Circle().fill(color).frame(width: 12, height: 12)
+                Spacer().frame(width: 10)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(formatRange(seg.startMillis, segEnd, state.zone)) · \(formatDuration(segEnd - seg.startMillis))")
+                        .font(.system(size: 12.5, weight: .bold))
+                        .foregroundStyle(OneDayColors.ink)
+                        .lineLimit(1)
+                    Text("\(category)\(suffix)")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(OneDayColors.muted)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(OneDayColors.muted)
+                    .frame(width: 16, height: 16)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(OneDayColors.field)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
     }
 }

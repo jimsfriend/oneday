@@ -1,22 +1,19 @@
 import SwiftUI
+import Combine
 
 struct TodayScreen: View {
     @ObservedObject var state: AppState
     let initialDate: ODDate?
-    @StateObject private var controller: TimelineController
+    @ObservedObject var controller: TimelineController
     @State private var viewingDate: ODDate
     @State private var showShare = false
+    @State private var showMore = false
 
-    init(state: AppState, initialDate: ODDate?) {
+    init(state: AppState, initialDate: ODDate?, controller: TimelineController) {
         self.state = state
         self.initialDate = initialDate
-        let date = initialDate ?? ODDate.today(in: state.zone)
-        _viewingDate = State(initialValue: date)
-        let c = TimelineController()
-        // Set the anchor before onGeometryChange so initial scrollY / NOW framing is
-        // never computed against anchorMillis = 0 (1970) when geometry fires first.
-        c.anchorMillis = dayStartMillis(date, state.zone)
-        _controller = StateObject(wrappedValue: c)
+        self.controller = controller
+        _viewingDate = State(initialValue: initialDate ?? ODDate.today(in: state.zone))
     }
 
     private var liveSegment: TimeSegment? {
@@ -33,41 +30,36 @@ struct TodayScreen: View {
                 } else {
                     TodayHeader(
                         date: viewingDate,
-                        zone: state.zone,
                         onOpenCalendar: { state.push(.calendar) },
-                        onResetScale: { controller.zoomToStop(3, focusY: Float(controller.viewportSize.height) / 2) },
                         onSearch: { state.push(.search) },
                         onStats: { state.push(.stats) },
-                        onMore: {
-                            state.push(.settings)
-                        },
-                        onOpenCategoryManager: { state.categoryManagerOpen = true },
-                        onOpenExport: { state.push(.export) },
-                        onExport: { showShare = true }
+                        onOpenMore: { showMore = true }
                     )
                 }
 
                 TimelineCanvasView(
                     state: state, controller: controller, zone: state.zone,
                     segments: state.timeline.segments, events: state.timeline.events,
+                    selectedIds: state.timeEditMode?.selectedIds ?? [],
+                    isEditing: state.timeEditMode != nil,
                     initialMinute: Float((state.nowMillis - controller.anchorMillis) / 60_000),
                     onTap: { clip in
-                        if state.timeEditMode != nil {
-                            if clip.segment.isBlankSlot || isVirtualGap(clip.segment.id) {
-                                state.emit("未记录的时间请先补录分类或备注，再调整时间")
-                            } else {
-                                state.toggleSelection(clip.segment.id)
-                            }
-                        } else if clip.segment.isLive {
-                            state.openAddClip()
+                        let isLiveChip = state.timeline.segments.first { $0.isLive }?.id == clip.segment.id
+                        if isLiveChip {
+                            // Live chip: opens the add sheet on live start → now (add mode).
+                            if state.timeEditMode == nil { state.openAddClip() }
+                        } else if state.timeEditMode != nil {
+                            state.toggleSelection(clip.segment.id)
                         } else {
+                            // Blank slots, pending-edit clips and normal clips all open the
+                            // unified edit sheet (Android openClipEditor).
                             state.openEditor(clip.segment)
                         }
                     },
                     onLongPress: { clip in
                         guard !clip.segment.isLive, !isVirtualFuture(clip.segment.id) else { return }
                         if state.timeEditMode == nil {
-                            state.enterTimeEditMode(clip.segment.id)
+                            _ = state.enterTimeEditMode(clip.segment.id)
                         } else {
                             state.toggleSelection(clip.segment.id)
                         }
@@ -76,34 +68,30 @@ struct TodayScreen: View {
             }
             .ignoresSafeArea(edges: .bottom)
 
-            // Back-to-now chip: Sun yellow, 34pt tall, dot + "NOW" (Android BackToNowChip).
-            if !controller.nowVisible {
-                Button { controller.goToNow(state.nowMillis) } label: {
-                    HStack(spacing: 6) {
-                        Circle().fill(OneDayColors.ink).frame(width: 7, height: 7)
-                        Text("NOW")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(OneDayColors.ink)
+            // Back-to-now chip + TimerDock: hidden in multi-select (Android shows the edit dock).
+            if state.timeEditMode == nil && !state.shareCapture {
+                if !controller.nowVisible {
+                    Button { controller.goToNow(state.nowMillis) } label: {
+                        HStack(spacing: 6) {
+                            Circle().fill(OneDayColors.ink).frame(width: 7, height: 7)
+                            Text("NOW")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(OneDayColors.ink)
+                        }
+                        .frame(height: 34)
+                        .padding(.horizontal, 12)
+                        .background(OneDayColors.sun)
+                        .clipShape(RoundedRectangle(cornerRadius: 18))
+                        .overlay(RoundedRectangle(cornerRadius: 18)
+                            .stroke(OneDayColors.ink.opacity(0.08), lineWidth: 1))
+                        .shadow(color: OneDayColors.scrim, radius: 2, y: 1)
                     }
-                    .frame(height: 34)
-                    .padding(.horizontal, 12)
-                    .background(OneDayColors.sun)
-                    .clipShape(RoundedRectangle(cornerRadius: 18))
-                    .overlay(RoundedRectangle(cornerRadius: 18)
-                        .stroke(OneDayColors.ink.opacity(0.08), lineWidth: 1))
-                    .shadow(color: OneDayColors.scrim, radius: 2, y: 1)
+                    .buttonStyle(PressScaleButtonStyle(scale: 0.94))
+                    .padding(.leading, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.bottom, 20)
                 }
-                .buttonStyle(.plain)
-                .padding(.leading, 12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.bottom, 20)
-            }
 
-            if let mode = state.timeEditMode {
-                TimeEditDock(state: state, mode: mode)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 12)
-            } else {
                 // Android TimerDock: 190x62pt, centred in the lane right of the 92pt hour rail.
                 TimerDock(liveStart: liveSegment?.startMillis ?? state.nowMillis,
                           nowMillis: state.nowMillis,
@@ -111,27 +99,84 @@ struct TodayScreen: View {
                     .padding(.leading, 92)
                     .padding(.bottom, 20)
             }
+
+            if let mode = state.timeEditMode, !state.shareCapture {
+                TimeEditDock(state: state, mode: mode)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 12)
+            }
+
+            // Delete confirmation: in-page centred card (Android overlay, not a system dialog).
+            if state.deleteChoice, let mode = state.timeEditMode, !state.shareCapture {
+                DeleteConfirmOverlay(
+                    count: mode.selectedIds.count,
+                    saving: state.editorSaving,
+                    onCancel: { state.cancelDeleteChoice() },
+                    onConfirm: { state.confirmDeleteSelected() }
+                )
+                .zIndex(45)
+            }
+
+            // "更多" dropdown: Android DropdownMenu anchored to the header's More button.
+            if showMore {
+                MoreDropdownMenu(
+                    onSettings: { showMore = false; state.push(.settings) },
+                    onCategoryManager: { showMore = false; state.categoryManagerOpen = true },
+                    onResetScale: {
+                        showMore = false
+                        controller.resetToDefaultScale()
+                        state.emit("已恢复默认比例")
+                    },
+                    onExport: { showMore = false; state.push(.export) },
+                    onShare: { showMore = false; showShare = true },
+                    onDismiss: { showMore = false }
+                )
+                .zIndex(46)
+            }
         }
         .sheet(isPresented: $showShare) {
             ShareSheet(items: ["OneDay · \(formatDateHeader(viewingDate))"])
         }
         .onAppear {
-            controller.goToNow(state.nowMillis)
+            handlePendingScroll()
+            // Controller keeps its scroll position across pages (shared with AppRoot); no
+            // goToNow on every re-appear — Android only frames "now" on first layout.
+            controller.autoFollow(state.nowMillis)
+        }
+        .onChange(of: state.pendingScrollDate) { _, pending in
+            if pending != nil { handlePendingScroll() }
+        }
+        .onReceive(Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()) { _ in
+            // Header date follows the centre of the viewport, so scrolling across midnight
+            // updates it naturally (Android LaunchedEffect polling every 250ms).
+            guard controller.isReady, controller.viewportSize.height > 1 else { return }
+            let center = controller.millisForY(Float(controller.viewportSize.height) / 2)
+            let d = dateComponents(center, state.zone)
+            if d != viewingDate { viewingDate = d }
+        }
+    }
+
+    /// Calendar day tap (Android LaunchedEffect(pendingScrollDate)): glide the shared timeline
+    /// from wherever it currently is to that day's 00:00 at the top of the viewport.
+    private func handlePendingScroll() {
+        guard let date = state.pendingScrollDate else { return }
+        Task { @MainActor in
+            while !controller.isReady {
+                try? await Task.sleep(nanoseconds: 16_000_000)
+            }
+            if state.consumePendingScrollDate() != nil {
+                controller.animateToMillis(dayStartMillis(date, state.zone), viewportFraction: 0)
+            }
         }
     }
 }
 
 private struct TodayHeader: View {
     let date: ODDate
-    let zone: TimeZone
     let onOpenCalendar: () -> Void
-    let onResetScale: () -> Void
     let onSearch: () -> Void
     let onStats: () -> Void
-    let onMore: () -> Void
-    let onOpenCategoryManager: () -> Void
-    let onOpenExport: () -> Void
-    let onExport: () -> Void
+    let onOpenMore: () -> Void
 
     var body: some View {
         HStack(spacing: 4) {
@@ -146,41 +191,127 @@ private struct TodayHeader: View {
                         .foregroundStyle(OneDayColors.ink)
                         .lineLimit(1)
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 18, weight: .medium))
+                        .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(OneDayColors.inkSoft)
+                        .padding(.leading, -2)
                 }
                 .padding(.vertical, 4)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             Spacer(minLength: 4)
             AuxIconButton(icon: "magnifyingglass", action: onSearch)
+            Spacer().frame(width: 4)
             AuxIconButton(icon: "chart.bar.xaxis", action: onStats)
-            Menu {
-                Button { onOpenCategoryManager() } label: {
-                    Label("分类设置", systemImage: "square.grid.3x3")
-                }
-                Button { onResetScale() } label: {
-                    Label("恢复默认比例", systemImage: "aspectratio")
-                }
-                Button { onOpenExport() } label: {
-                    Label("导出表格", systemImage: "square.and.arrow.down")
-                }
-                Button { onExport() } label: {
-                    Label("分享", systemImage: "square.and.arrow.up")
-                }
-                Button { onMore() } label: {
-                    Label("设置", systemImage: "gearshape")
-                }
-            } label: {
-                AuxIconGlyph(icon: "ellipsis")
-            }
-            .menuStyle(.borderlessButton)
-            .buttonStyle(.plain)
+            Spacer().frame(width: 4)
+            AuxIconButton(icon: "ellipsis", action: onOpenMore)
         }
         .padding(.leading, 16)
         .padding(.trailing, 10)
         .frame(height: 60)
         .background(OneDayColors.background)
+    }
+}
+
+/// Android HeaderIconButton(MoreHoriz) + DropdownMenu: a self-drawn popup instead of SwiftUI
+/// `Menu` (whose hit testing under the timeline gesture host was unreliable and delayed).
+private struct MoreDropdownMenu: View {
+    let onSettings: () -> Void
+    let onCategoryManager: () -> Void
+    let onResetScale: () -> Void
+    let onExport: () -> Void
+    let onShare: () -> Void
+    let onDismiss: () -> Void
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.black.opacity(0.001)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { onDismiss() }
+
+            VStack(spacing: 0) {
+                MoreMenuRow(icon: "gearshape", title: "设置", action: onSettings)
+                MoreMenuRow(icon: "square.grid.3x3", title: "分类设置", action: onCategoryManager)
+                MoreMenuRow(icon: "aspectratio", title: "恢复默认比例", action: onResetScale)
+                MoreMenuRow(icon: "square.and.arrow.down", title: "导出表格", action: onExport)
+                MoreMenuRow(icon: "square.and.arrow.up", title: "分享", action: onShare)
+            }
+            .padding(.vertical, 8)
+            .frame(width: 176)
+            .background(OneDayColors.sheet)
+            .clipShape(RoundedRectangle(cornerRadius: 4))
+            .shadow(color: Color.black.opacity(0.18), radius: 8, y: 3)
+            .padding(.top, 58)
+            .padding(.trailing, 8)
+        }
+    }
+}
+
+private struct MoreMenuRow: View {
+    let icon: String
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.system(size: 18, weight: .regular))
+                    .foregroundStyle(OneDayColors.muted)
+                    .frame(width: 24, height: 24)
+                Text(title)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(OneDayColors.ink)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Android delete-choice overlay: centred 22pt-radius card with title, description and two
+/// equal-width buttons (Soft 取消 / Danger 确认清空).
+private struct DeleteConfirmOverlay: View {
+    let count: Int
+    let saving: Bool
+    let onCancel: () -> Void
+    let onConfirm: () -> Void
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.45)
+                .ignoresSafeArea()
+                .onTapGesture { onCancel() }
+
+            VStack(alignment: .leading, spacing: 0) {
+                Text("清空选中的 \(count) 段？")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(OneDayColors.ink)
+                Spacer().frame(height: 12)
+                Text("将清空这些时间段的分类与说明信息，原时间恢复为空白，可再次补录。")
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(OneDayColors.inkSoft)
+                    .lineSpacing(5)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer().frame(height: 20)
+                HStack(spacing: 10) {
+                    AuxButton(title: "取消", tone: .soft, action: onCancel)
+                    AuxButton(title: saving ? "清空中…" : "确认清空", tone: .danger,
+                              disabled: saving, action: onConfirm)
+                }
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 22)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(OneDayColors.sheet)
+            .clipShape(RoundedRectangle(cornerRadius: 22))
+            .padding(.horizontal, 24)
+        }
     }
 }
 
@@ -232,24 +363,35 @@ private struct TimerDock: View {
     }
 }
 
-/// Android TimeEditTopBar: 64pt, "退出" AuxButton(Soft, 44pt) left, 17pt bold title, count right.
+/// Android TimeEditTopBar: 64pt, "退出" AuxButton(Soft, 44pt) leading, 17pt ExtraBold title
+/// centred, "已选 N 段" 13.5pt Bold trailing.
 private struct TimeEditTopBar: View {
     let count: Int
     let onDone: () -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
-            AuxButton(title: "退出", icon: "xmark", tone: .soft, height: 44, action: onDone)
-                .frame(width: 96)
-            Spacer()
+        ZStack {
+            HStack {
+                Button(action: onDone) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "xmark").font(.system(size: 18, weight: .semibold))
+                        Text("退出").font(.system(size: 14.5, weight: .heavy))
+                    }
+                    .foregroundStyle(OneDayColors.ink)
+                    .padding(.horizontal, 16)
+                    .frame(height: 44)
+                    .background(OneDayColors.field)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                }
+                .buttonStyle(PressScaleButtonStyle(scale: 0.97))
+                Spacer()
+                Text("已选 \(count) 段")
+                    .font(.system(size: 13.5, weight: .bold))
+                    .foregroundStyle(OneDayColors.inkSoft)
+            }
             Text("编辑片段")
                 .font(.system(size: 17, weight: .heavy))
                 .foregroundStyle(OneDayColors.ink)
-            Spacer()
-            Text("已选 \(count) 段")
-                .font(.system(size: 13.5, weight: .bold))
-                .foregroundStyle(OneDayColors.inkSoft)
-                .frame(minWidth: 96, alignment: .trailing)
         }
         .padding(.horizontal, 16)
         .frame(height: 64)
@@ -272,21 +414,18 @@ private struct TimeEditDock: View {
                                              : "可跨选合并（覆盖中间）· 可清空")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(OneDayColors.muted)
+                .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, 4)
             HStack(spacing: 8) {
-                AuxButton(title: "合并", icon: "arrow.triangle.merge", tone: .tinted,
-                          disabled: mode.selectedIds.count < 2) {
-                    let selected = state.timeline.segments.filter { mode.selectedIds.contains($0.id) && !$0.isBlankSlot }
-                    let catIds = Set(selected.map { $0.eventId ?? "" })
-                    if catIds.count > 1 {
-                        state.mergeChoice = Array(mode.selectedIds)
-                    } else {
-                        state.confirmMerge(sourceId: nil)
-                    }
+                AuxButton(title: state.editorSaving ? "合并中…" : "合并",
+                          icon: "arrow.triangle.merge", tone: .tinted,
+                          disabled: mode.selectedIds.count < 2 || state.editorSaving) {
+                    state.openMergeChoice()
                 }
-                AuxButton(title: "清空", icon: "trash", tone: .dangerSoft, disabled: !canDelete) {
-                    state.deleteChoice = true
+                AuxButton(title: "清空", icon: "trash", tone: .dangerSoft,
+                          disabled: !canDelete || state.editorSaving) {
+                    state.openDeleteChoice()
                 }
             }
         }
@@ -296,20 +435,5 @@ private struct TimeEditDock: View {
         .clipShape(RoundedRectangle(cornerRadius: 26))
         .overlay(RoundedRectangle(cornerRadius: 26).stroke(OneDayColors.border, lineWidth: 1))
         .shadow(color: OneDayColors.scrim, radius: 12, y: 4)
-        .alert("清空所选片段？", isPresented: $state.deleteChoice) {
-            Button("清空", role: .destructive) { state.confirmClearSelection() }
-            Button("取消", role: .cancel) {}
-        }
-        .sheet(item: Binding(
-            get: { state.mergeChoice.map { MergeWrapper(ids: $0) } },
-            set: { if $0 == nil { state.mergeChoice = nil } }
-        )) { wrapper in
-            MergeSourceDialog(state: state, ids: wrapper.ids)
-        }
     }
-}
-
-struct MergeWrapper: Identifiable {
-    var id: String { ids.joined(separator: ",") }
-    let ids: [String]
 }

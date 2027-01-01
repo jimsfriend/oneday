@@ -6,7 +6,7 @@ enum AppDestination: Equatable {
     case search
     case stats
     case export
-    case exportResult(URL)
+    case exportResult(ExportOutcome)
     case calendar
     case period
     case settings
@@ -27,6 +27,10 @@ struct ClipEditor: Identifiable {
 struct AddClipDraft {
     var startMillis: Int64
     var endMillis: Int64
+    var openedAt: Int64
+    /// True when opened from the live clip / bottom button: range keeps the live chip colour.
+    var isLiveRange: Bool = false
+    var scrollToNowOnSave: Bool = false
 }
 
 struct TimeEditMode {
@@ -46,6 +50,14 @@ final class AppState: ObservableObject {
     @Published var timeline: TimelineData
     @Published var nowMillis: Int64
     @Published var stack: [AppDestination] = [.today(date: nil)]
+    /// Direction of the last stack change, so page transitions slide the same way as Android.
+    @Published var forward = true
+    @Published var pendingScrollDate: ODDate? = nil
+    // Not @Published: updated on every calendar scroll frame and only read when Calendar
+    // appears (Android keeps it in a plain var in AppRoot for the same reason).
+    var calendarIndex: Int = 50000
+    @Published var shareCapture = false
+    let timelineController: TimelineController
     @Published var toast: String? = nil
     @Published var editor: ClipEditor? = nil
     @Published var editorSaving = false
@@ -59,11 +71,30 @@ final class AppState: ObservableObject {
 
     var current: AppDestination { stack.last ?? .today(date: nil) }
     var canPop: Bool { stack.count > 1 }
+    var routeKey: String {
+        switch current {
+        case .today(let date):
+            if let date = date { return "today-\(date.key)" }
+            return "today"
+        case .search: return "search"
+        case .stats: return "stats"
+        case .export: return "export"
+        case .exportResult(let outcome): return "exportResult-\(outcome.url.lastPathComponent)"
+        case .calendar: return "calendar"
+        case .period: return "period"
+        case .settings: return "settings"
+        case .about: return "about"
+        }
+    }
 
     init(store: SQLiteStore) {
         self.store = store
         self.timeline = store.timeline
-        self.nowMillis = Int64(Date().timeIntervalSince1970 * 1000)
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        self.nowMillis = now
+        let controller = TimelineController()
+        controller.anchorMillis = dayStartMillis(ODDate.today(in: TimeZone.current), TimeZone.current)
+        self.timelineController = controller
         _ = store.ensureInitialized(nowMillis: self.nowMillis, zone: self.zone)
         self.timeline = store.timeline
         observerCancel = store.observeTimeline { [weak self] data in
@@ -95,7 +126,7 @@ final class AppState: ObservableObject {
         toast = message
         toastTask?.cancel()
         toastTask = Task {
-            try? await Task.sleep(nanoseconds: 2_200_000_000)
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
             if !Task.isCancelled { toast = nil }
         }
     }
@@ -104,19 +135,35 @@ final class AppState: ObservableObject {
 
     func push(_ destination: AppDestination) {
         if destination == current { return }
+        forward = true
         stack.append(destination)
     }
 
     func pop() {
-        if stack.count > 1 { stack.removeLast() }
+        guard stack.count > 1 else { return }
+        forward = false
+        stack.removeLast()
     }
 
     func replaceRoot(_ destination: AppDestination) {
+        forward = false
         stack = [destination]
     }
 
     func backToToday() {
         replaceRoot(.today(date: nil))
+    }
+
+    /// Calendar day tap: pop back to Today and let the shared timeline glide to that day's 00:00.
+    func openDayFromCalendar(_ date: ODDate) {
+        pendingScrollDate = date
+        pop()
+    }
+
+    func consumePendingScrollDate() -> ODDate? {
+        let date = pendingScrollDate
+        pendingScrollDate = nil
+        return date
     }
 
     // MARK: Recording
@@ -196,23 +243,52 @@ final class AppState: ObservableObject {
 
     func openAddClip(startMillis: Int64? = nil, endMillis: Int64? = nil, scrollToNowOnSave: Bool = false) {
         let now = Int64(Date().timeIntervalSince1970 * 1000)
-        let liveStart = timeline.segments.first(where: { $0.isLive })?.startMillis ?? now
-        addDraft = AddClipDraft(startMillis: startMillis ?? liveStart, endMillis: endMillis ?? now)
+        let live = timeline.segments.first(where: { $0.isLive })
+        let liveStart = live?.startMillis ?? now
+        addDraft = AddClipDraft(startMillis: startMillis ?? liveStart, endMillis: endMillis ?? now,
+                                openedAt: now,
+                                isLiveRange: startMillis == nil && endMillis == nil && live != nil,
+                                scrollToNowOnSave: scrollToNowOnSave)
     }
 
     func cancelAddClip() { addDraft = nil }
 
     func saveAddClip(eventId: String?, note: String, start: Int64, end: Int64) {
+        let scrollToNow = addDraft?.scrollToNowOnSave ?? false
         let err = store.createClip(startMillis: start, endMillis: end,
                                    eventId: eventId, note: note,
                                    nowMillis: Int64(Date().timeIntervalSince1970 * 1000))
         if let err = err { emit(err) }
-        else { addDraft = nil; emit("已记录") }
+        else {
+            addDraft = nil
+            emit("已记录")
+            // Android addSavedScrollToNow: glide back to "now" only after a successful save.
+            if scrollToNow {
+                Task { @MainActor in
+                    while !timelineController.isReady {
+                        try? await Task.sleep(nanoseconds: 16_000_000)
+                    }
+                    timelineController.animateToMillis(
+                        Int64(Date().timeIntervalSince1970 * 1000), viewportFraction: 0.68)
+                }
+            }
+        }
     }
 
-    func enterTimeEditMode(_ segmentId: String) {
+    func enterTimeEditMode(_ segmentId: String) -> Bool {
+        guard editor == nil, timeEditMode == nil else { return false }
+        if isVirtualFuture(segmentId) { return false }
+        let all = timeline.segments
+        let seg = all.first { $0.id == segmentId }
+        // Virtual gaps are selectable too — they share the "待编辑" state with blank clips.
+        if seg == nil && !isVirtualGap(segmentId) { return false }
+        if let seg = seg, seg.endMillis == nil {
+            emit("持续中的时间段不能编辑，请先记下一段")
+            return false
+        }
         timeEditMode = TimeEditMode(selectedIds: [segmentId],
                                     frozenAt: Int64(Date().timeIntervalSince1970 * 1000))
+        return true
     }
 
     func exitTimeEditMode() {
@@ -222,10 +298,45 @@ final class AppState: ObservableObject {
     }
 
     func toggleSelection(_ id: String) {
+        guard !isVirtualFuture(id) else { return }
         guard var mode = timeEditMode else { return }
         if mode.selectedIds.contains(id) { mode.selectedIds.remove(id) }
         else { mode.selectedIds.insert(id) }
         timeEditMode = mode
+    }
+
+    /// Android TodayViewModel.openMergeChoice: >=2 selected, no live clip selected or crossed,
+    /// same category → merge immediately, otherwise open the data-source picker.
+    func openMergeChoice() {
+        guard let mode = timeEditMode else { return }
+        let ids = Array(mode.selectedIds)
+        if ids.count < 2 { emit("请至少选择两个时间段"); return }
+        let all = timeline.segments
+        struct Resolved { let id: String; let start: Int64; let end: Int64?; let stored: TimeSegment? }
+        var resolved: [Resolved] = []
+        for id in ids {
+            if let seg = all.first(where: { $0.id == id }) {
+                resolved.append(Resolved(id: id, start: seg.startMillis, end: seg.endMillis, stored: seg))
+            } else if let gap = parseVirtualGap(id) {
+                resolved.append(Resolved(id: id, start: gap.0, end: gap.1, stored: nil))
+            }
+        }
+        if resolved.count != ids.count { emit("选中的时间段已变化，请重新选择"); return }
+        if resolved.contains(where: { $0.end == nil }) { emit("持续中的时间段不能合并"); return }
+        let firstStart = resolved.map { $0.start }.min() ?? 0
+        let lastEnd = resolved.compactMap { $0.end }.max() ?? 0
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        if all.contains(where: { $0.startMillis < lastEnd && $0.endOr(now) > firstStart && $0.endMillis == nil }) {
+            emit("持续中的时间段不能合并")
+            return
+        }
+        let recorded = resolved.filter { $0.stored != nil && !($0.stored!.isBlankSlot) }
+        let primary = recorded.first?.stored?.eventId
+        if primary == nil || recorded.allSatisfy({ $0.stored!.eventId == primary }) {
+            confirmMerge(sourceId: nil)
+        } else {
+            mergeChoice = ids
+        }
     }
 
     func confirmMerge(sourceId: String?) {
@@ -237,13 +348,56 @@ final class AppState: ObservableObject {
         emit(ok ? "已合并 \(mode.selectedIds.count) 段" : "合并失败，请再试一次")
     }
 
-    func confirmClearSelection() {
+    /// Android openDeleteChoice: only real (sealed) clips can be cleared.
+    func openDeleteChoice() {
         guard let mode = timeEditMode else { return }
-        let n = store.clearSegments(ids: Array(mode.selectedIds),
-                                    nowMillis: Int64(Date().timeIntervalSince1970 * 1000))
+        let hasReal = timeline.segments.contains { mode.selectedIds.contains($0.id) && $0.endMillis != nil }
+        if !hasReal {
+            if !mode.selectedIds.isEmpty {
+                timeEditMode = TimeEditMode(selectedIds: [], frozenAt: mode.frozenAt)
+            }
+            emit("空白时间段无需清空")
+            return
+        }
+        deleteChoice = true
+    }
+
+    func cancelDeleteChoice() { deleteChoice = false }
+
+    func confirmDeleteSelected() {
+        guard let mode = timeEditMode else { return }
+        if editorSaving { return }
+        let all = timeline.segments
+        let ids = all.filter { mode.selectedIds.contains($0.id) && $0.endMillis != nil }.map { $0.id }
+        if ids.isEmpty {
+            deleteChoice = false
+            if !mode.selectedIds.isEmpty {
+                timeEditMode = TimeEditMode(selectedIds: [], frozenAt: mode.frozenAt)
+            }
+            emit("空白时间段无需清空")
+            return
+        }
+        // Android confirmDeleteSelected: delete the rows (time falls back to blank/待编辑
+        // slots), then keep editing mode focused on the next clip after the removed range.
+        let removed = all.filter { ids.contains($0.id) }
+        let removedEnd = removed.map { $0.endMillis ?? 0 }.max() ?? 0
+        let remaining = all.filter { !ids.contains($0.id) }
+        let focus = remaining.first { $0.startMillis >= removedEnd }
+            ?? remaining.last { $0.endMillis != nil }
+        editorSaving = true
+        let count = store.deleteSegments(ids: ids)
+        editorSaving = false
         deleteChoice = false
-        exitTimeEditMode()
-        emit("已清空 \(n) 段")
+        if count > 0 {
+            if let focus = focus {
+                timeEditMode = TimeEditMode(selectedIds: [focus.id], frozenAt: mode.frozenAt)
+            } else {
+                exitTimeEditMode()
+            }
+            emit("已清空 \(count) 段，恢复为空白")
+        } else {
+            emit("清空失败，请再试一次")
+        }
     }
 
     func finalizeNotificationDone() {
@@ -257,20 +411,16 @@ struct AppRoot: View {
     @ObservedObject var state: AppState
 
     var body: some View {
-        ZStack(alignment: .top) {
+        ZStack(alignment: .bottom) {
             OneDayColors.background.ignoresSafeArea()
+            // Android AppRoot: 260ms slide + fade between pages. Forward pushes enter from the
+            // trailing edge; pops enter from the leading edge.
             currentView
-            if let toast = state.toast {
-                Text(toast)
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 16).padding(.vertical, 10)
-                    .background(OneDayColors.ink.opacity(0.92))
-                    .clipShape(Capsule())
-                    .padding(.top, 54)
-                    .transition(.opacity)
-                    .zIndex(100)
-            }
+                .id(state.routeKey)
+                .transition(.asymmetric(
+                    insertion: .move(edge: state.forward ? .trailing : .leading).combined(with: .opacity),
+                    removal: .move(edge: state.forward ? .leading : .trailing).combined(with: .opacity)
+                ))
             if let editor = state.editor {
                 OneDaySheet(onDismiss: { state.closeEditor() }) {
                     ClipFormSheet(state: state, editor: editor)
@@ -283,7 +433,23 @@ struct AppRoot: View {
                 }
                 .zIndex(50)
             }
+            if let ids = state.mergeChoice, !state.shareCapture {
+                MergeSourceDialog(state: state, ids: ids)
+                    .zIndex(60)
+            }
+            if !state.shareCapture, let toast = state.toast {
+                Text(toast)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(OneDayColors.sheet)
+                    .padding(.horizontal, 16).padding(.vertical, 8)
+                    .background(OneDayColors.ink.opacity(0.92))
+                    .clipShape(RoundedRectangle(cornerRadius: 18))
+                    .padding(.bottom, 94)
+                    .transition(.opacity)
+                    .zIndex(100)
+            }
         }
+        .animation(.easeOut(duration: 0.26), value: state.stack)
         .animation(.easeOut(duration: 0.18), value: state.toast)
         .fullScreenCover(isPresented: $state.categoryManagerOpen) {
             CategoryManageScreen(state: state)
@@ -294,15 +460,15 @@ struct AppRoot: View {
     private var currentView: some View {
         switch state.current {
         case .today(let date):
-            TodayScreen(state: state, initialDate: date)
+            TodayScreen(state: state, initialDate: date, controller: state.timelineController)
         case .search:
             SearchScreen(state: state)
         case .stats:
             StatsScreen(state: state)
         case .export:
             ExportScreen(state: state)
-        case .exportResult(let url):
-            ExportResultScreen(state: state, url: url)
+        case .exportResult(let outcome):
+            ExportResultScreen(state: state, outcome: outcome)
         case .calendar:
             CalendarScreen(state: state)
         case .period:

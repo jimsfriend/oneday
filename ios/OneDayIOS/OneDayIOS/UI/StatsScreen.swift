@@ -96,7 +96,7 @@ struct StatsScreen: View {
             get: { pickingDate.map { PickingSide(isStart: $0) } },
             set: { if $0 == nil { pickingDate = nil } }
         )) { side in
-            StatsDatePickerSheet(
+            CalendarPickerSheet(
                 title: side.isStart ? "选择开始日期" : "选择结束日期",
                 initial: side.isStart ? startDate : endDate,
                 today: today,
@@ -475,108 +475,5 @@ private struct RankingList: View {
                 .padding(.vertical, 7)
             }
         }
-    }
-}
-
-// MARK: - Single-date picker (Android CalendarPickerSheet.kt)
-
-private struct StatsDatePickerSheet: View {
-    let title: String
-    let initial: ODDate
-    let today: ODDate
-    let onDismiss: () -> Void
-    let onPick: (ODDate) -> Void
-    @State private var month: ODDate
-
-    init(title: String, initial: ODDate, today: ODDate,
-         onDismiss: @escaping () -> Void, onPick: @escaping (ODDate) -> Void) {
-        self.title = title
-        self.initial = initial
-        self.today = today
-        self.onDismiss = onDismiss
-        self.onPick = onPick
-        _month = State(initialValue: ODDate(year: initial.year, month: initial.month, day: 1))
-    }
-
-    private let weekdays = ["一", "二", "三", "四", "五", "六", "日"]
-
-    var body: some View {
-        OneDaySheet(onDismiss: onDismiss, fixedHeightFraction: nil, maxHeightFraction: 0.92) {
-            VStack(spacing: 0) {
-                Spacer().frame(height: 16)
-                Text(title)
-                    .font(.system(size: 20, weight: .heavy))
-                    .foregroundStyle(OneDayColors.ink)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Spacer().frame(height: 10)
-                HStack {
-                    AuxIconButton(icon: "chevron.left", action: { month = month.addingMonths(-1) })
-                    Text("\(month.year)年\(month.month)月")
-                        .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(OneDayColors.ink)
-                        .frame(maxWidth: .infinity)
-                    AuxIconButton(icon: "chevron.right", action: { month = month.addingMonths(1) })
-                }
-                Spacer().frame(height: 6)
-                HStack {
-                    ForEach(weekdays, id: \.self) { w in
-                        Text(w)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(OneDayColors.axisText)
-                            .frame(maxWidth: .infinity)
-                    }
-                }
-                .padding(.vertical, 6)
-                let leading = month.isoWeekday - 1
-                let days = month.daysInMonth
-                ForEach(0..<6, id: \.self) { row in
-                    HStack(spacing: 0) {
-                        ForEach(0..<7, id: \.self) { col in
-                            let offset = row * 7 + col - leading
-                            let dayNum = offset + 1
-                            if offset >= 0 && dayNum <= days {
-                                let date = ODDate(year: month.year, month: month.month, day: dayNum)
-                                PickerDayCell(date: date, selected: date == initial,
-                                              isToday: date == today, action: { onPick(date) })
-                            } else {
-                                Spacer().frame(maxWidth: .infinity, minHeight: 54)
-                            }
-                        }
-                    }
-                }
-                Spacer().frame(height: 14)
-            }
-            .padding(.horizontal, 16)
-        }
-    }
-}
-
-private struct PickerDayCell: View {
-    let date: ODDate
-    let selected: Bool
-    let isToday: Bool
-    let action: () -> Void
-
-    var body: some View {
-        let lunar = LunarCalendar.labelFor(date)
-        Button(action: action) {
-            VStack(spacing: 2) {
-                Text("\(date.day)")
-                    .font(.system(size: 14, weight: selected || isToday ? .bold : .medium))
-                    .foregroundStyle(selected ? .white : (isToday ? OneDayColors.primaryDark : OneDayColors.ink))
-                    .frame(width: 30, height: 30)
-                    .background(selected ? OneDayColors.primary : (isToday ? OneDayColors.primaryContainer : .clear))
-                    .clipShape(Circle())
-                if !lunar.text.isEmpty {
-                    Text(lunar.text)
-                        .font(.system(size: 9, weight: lunar.highlight ? .semibold : .regular))
-                        .foregroundStyle(lunar.highlight ? OneDayColors.primary : OneDayColors.muted)
-                        .lineLimit(1)
-                }
-            }
-            .frame(maxWidth: .infinity, minHeight: 54)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-        }
-        .buttonStyle(.plain)
     }
 }

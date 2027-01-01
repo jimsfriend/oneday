@@ -9,7 +9,7 @@ struct ExportEntry {
     let undefined: Bool
 }
 
-struct ExportRow {
+struct ExportRow: Equatable {
     let cells: [String]
     let colorArgb: UInt64?
     let muted: Bool
@@ -19,6 +19,13 @@ struct ExportRow {
         self.colorArgb = colorArgb
         self.muted = muted
     }
+}
+
+/// Android ExportOutcome: the generated file plus the exact range/rows shown on the result page.
+struct ExportOutcome: Equatable {
+    let url: URL
+    let rangeLabel: String
+    let rows: [ExportRow]
 }
 
 struct ExportReport {

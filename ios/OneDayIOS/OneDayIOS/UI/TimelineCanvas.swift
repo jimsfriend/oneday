@@ -140,8 +140,54 @@ final class TimelineController: ObservableObject {
         animateScroll(to: dest, duration: 0.28)
     }
 
-    func autoFollow(_ nowMillis: Int64) {
+    /// Android jumpToMillis: frame [millis] at [viewportFraction] of the usable viewport.
+    func jumpToMillis(_ millis: Int64, viewportFraction: Float = 0) {
+        guard initialized, pxPerMinute > 0 else { return }
+        cancelMotion()
+        let minute = Float(millis - anchorMillis) / 60_000
+        scrollY = sanitizeScroll(minute * pxPerMinute - usableHeightPx * viewportFraction)
+        isFollowing = false
+        updateNowVisibility()
+    }
+
+    /// Android animateToMillis: glide along the continuous timeline to [millis].
+    func animateToMillis(_ millis: Int64, viewportFraction: Float = 0, duration: TimeInterval = 0.28) {
+        guard initialized, pxPerMinute > 0 else { return }
+        cancelMotion()
+        isFollowing = false
+        let minute = Float(millis - anchorMillis) / 60_000
+        let dest = sanitizeScroll(minute * pxPerMinute - usableHeightPx * viewportFraction)
+        animateScroll(to: dest, duration: duration)
+    }
+
+    /// Android resetToDefaultScale: animate the zoom back to the day-fit baseline around centre.
+    func resetToDefaultScale() {
+        guard initialized, baseFitPxPerMinute > 0 else { return }
+        cancelMotion()
+        isFollowing = false
+        let startScale = pxPerMinute
+        let targetScale = sanitizeScale(baseFitPxPerMinute)
+        if abs(targetScale - startScale) < 0.0001 { return }
+        let centerY = Float(viewportSize.height) * 0.5
+        let centerMinute = minuteForY(centerY)
+        let from = Date()
+        motionCancellable = Timer.publish(every: 1.0 / 60.0, on: .main, in: .common)
+            .autoconnect()
+            .sink { [weak self] now in
+                guard let self = self else { return }
+                let p = min(1, now.timeIntervalSince(from) / 0.26)
+                let eased = 1 - pow(1 - p, 3)
+                let scale = startScale + (targetScale - startScale) * Float(eased)
+                self.pxPerMinute = self.sanitizeScale(scale)
+                self.scrollY = self.sanitizeScroll(centerMinute * self.pxPerMinute - (centerY - self.verticalInsetPx))
+                self.updateNowVisibility()
+                if p >= 1 { self.cancelMotion() }
+            }
+    }
+
+    func autoFollow(_ nowMillis: Int64, frozenAt: Int64? = nil) {
         syncNow(nowMillis)
+        if frozenAt != nil { return }
         guard isFollowing, motionCancellable == nil, pxPerMinute > stops.first! + 0.01 else { return }
         let limit = Float(viewportSize.height) - verticalInsetPx - 10
         let y = yForMinute(currentNowMinute)
@@ -334,8 +380,14 @@ struct TimelineCanvasView: View {
 
     private func visibleClips() -> [DayClip] {
         let range = controller.visibleRange(nowMillis: nowMillis)
-        return clipsForRangeWithGaps(segments, from: range.0, to: range.1,
-                                     nowMillis: nowMillis, anchorMillis: controller.anchorMillis)
+        let all = clipsForRangeWithGaps(segments, from: range.0, to: range.1,
+                                        nowMillis: nowMillis, anchorMillis: controller.anchorMillis)
+        // Search mode (and the search page) never exposes the in-progress clip as a hit target:
+        // Android skips it with `if (isLive && (hideLiveChip || search != null)) continue`.
+        if hideLiveChip || !searchTokens.isEmpty {
+            return all.filter { !$0.segment.isLive }
+        }
+        return all
     }
 
     var body: some View {
@@ -646,6 +698,7 @@ private struct TimelineDrawView: View {
         let timelineState = (controller.scrollY, controller.pxPerMinute,
                              controller.currentNowMinute, controller.anchorMillis,
                              controller.frozenNow, controller.viewportSize)
+        ZStack {
         Canvas { context, size in
             _ = timelineState
             let w = Float(size.width), h = Float(size.height)
@@ -774,6 +827,11 @@ private struct TimelineDrawView: View {
                 let isDimmed = !searchTokens.isEmpty && !isHit
                 let isSelected = selectedIds.contains(seg.id)
 
+                // Live (in-progress) clip: Android skips it entirely in search / hide mode
+                // (`if (isLive && (hideLiveChip || search != null)) continue`), and draws the
+                // animated breathing + shimmer body in LivePulseOverlay.
+                if seg.isLive { continue }
+
                 // Unified "待编辑" (Android): translucent grey body + dashed border, no solid chip.
                 if pendingEdit && searchTokens.isEmpty {
                     let bodyRect = rect.insetBy(dx: 0, dy: min(0.8, max(0, (rect.height - 0.2) / 2)))
@@ -807,13 +865,13 @@ private struct TimelineDrawView: View {
                     }
                     continue
                 }
+                // Android: `if (pendingEdit && search != null) continue` — blank slots are not
+                // search results and must not be drawn dimmed in search mode.
+                if pendingEdit { continue }
 
                 var fill: Color
                 var ink: Color
-                if seg.isLive {
-                    fill = OneDayColors.liveFill
-                    ink = OneDayColors.liveText
-                } else if let cat = category {
+                if let cat = category {
                     fill = Color(argb: cat.colorArgb)
                     ink = bulkInk(cat.colorArgb)
                 } else {
@@ -832,23 +890,11 @@ private struct TimelineDrawView: View {
                             (isActiveHit ? OneDayColors.sun : OneDayColors.primary))
                     let lineW: CGFloat = isSelected ? 2 : (isActiveHit ? 2.8 : 2)
                     context.stroke(path, with: .color(strokeColor), lineWidth: lineW)
-                } else if seg.isLive && !isDimmed {
-                    // Android live chip: 2dp dashed LiveBorder (7dp / 5dp), inset 1.1dp,
-                    // breathing with a 1.6s period. Modulo the timestamp first so sin() never
-                    // receives a ~1e9 radian argument (which loses precision and can flicker).
-                    let phase = Double(((nowMillis % 1600) + 1600) % 1600) / 1600.0
-                    let pulse = (1.0 - cos(phase * 2.0 * Double.pi)) / 2.0
-                    let dashRect = rect.insetBy(dx: 1.1, dy: 1.1)
-                    let dashPath = dashedRoundedRectPath(dashRect, radius: max(0, CGFloat(10) - 1.1),
-                                                         dash: 7, gap: 5)
-                    context.stroke(dashPath,
-                                   with: .color(OneDayColors.liveBorder.opacity(0.72 + pulse * 0.28)),
-                                   lineWidth: 2)
                 }
 
                 // Chip content when tall enough
-                if height >= 24 && !(hideLiveChip && seg.isLive) {
-                    let title = seg.isLive ? "进行中" : (category?.name ?? (seg.note.isEmpty ? "待编辑" : ""))
+                if height >= 24 {
+                    let title = category?.name ?? (seg.note.isEmpty ? "待编辑" : "")
                     let note = seg.note.isEmpty ? "" : seg.note
                     let duration = formatCompactDuration(seg.endOr(nowMillis) - seg.startMillis)
                     let x = CGFloat(left + 10)
@@ -871,18 +917,13 @@ private struct TimelineDrawView: View {
                         anchor: .topTrailing) {
                         context.draw(t, at: CGPoint(x: CGFloat(w - 18), y: y), anchor: .topTrailing)
                     }
-                    // Android live chip pulses a green recording dot in the top-left corner.
-                    if seg.isLive && height >= 24 {
-                        context.fill(Path(ellipseIn: CGRect(x: CGFloat(left + 10), y: CGFloat(y1 + height - 11),
-                                                           width: 6, height: 6)),
-                                     with: .color(OneDayColors.liveDot))
-                    }
                 }
             }
 
             // NOW marker: Sun pill on the left rail at the live instant + leader line (Android exact).
             let liveY = controller.yForMinute(controller.currentNowMinute)
-            if controller.frozenNow == nil && liveY >= -20 && liveY <= h + 20 {
+            // Android showNowMarker = !timeEditing && !shareCapture; search freezes the clock.
+            if !isEditing && controller.frozenNow == nil && liveY >= -20 && liveY <= h + 20 {
                 let pillLeft: Float = 6
                 let pillH: Float = 18
                 let pillW: Float = 44
@@ -906,6 +947,113 @@ private struct TimelineDrawView: View {
                 }
             }
         }
+        if !hideLiveChip && searchTokens.isEmpty {
+            LivePulseOverlay(controller: controller, segments: segments, nowMillis: nowMillis)
+        }
+        }
+    }
+}
+
+/// Animated "进行中" chip body (Android TimelineCanvas livePulse): 1050ms FastOutSlowIn
+/// breathing that lerps LiveFill→LiveFillHot, breathes the 2pt dashed outline, sweeps a
+/// 42%-wide white band across the chip and pulses the green recording dot.
+/// Drawn in its own TimelineView layer so only this chip repaints at 30fps, not the full canvas.
+private struct LivePulseOverlay: View {
+    @ObservedObject var controller: TimelineController
+    let segments: [TimeSegment]
+    let nowMillis: Int64
+
+    /// 0→1→0 over a 2.1s full cycle (1050ms up + 1050ms down, Reverse), smoothstep easing.
+    static func pulse(at t: TimeInterval) -> Double {
+        let cycle = 2.1
+        let phase = (t.truncatingRemainder(dividingBy: cycle) + cycle)
+            .truncatingRemainder(dividingBy: cycle) / cycle
+        let p = phase < 0.5 ? phase * 2 : (1 - phase) * 2
+        return p * p * (3 - 2 * p)
+    }
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: false)) { timeline in
+            Canvas { context, size in
+                guard let live = segments.first(where: { $0.isLive }) else { return }
+                let w = Float(size.width), h = Float(size.height)
+                let left = controller.chipLeftPx
+                let y1 = controller.yForMillis(live.startMillis)
+                let y2 = controller.yForMillis(nowMillis)
+                let height = y2 - y1
+                if height < 1 || y2 < -10 || y1 > h + 10 { return }
+                let rect = CGRect(x: CGFloat(left), y: CGFloat(y1 + 1),
+                                  width: CGFloat(max(20, w - left - 10)), height: CGFloat(max(2, height - 2)))
+                let pulse = Self.pulse(at: timeline.date.timeIntervalSinceReferenceDate)
+                let path = Path(roundedRect: rect, cornerRadius: 10)
+
+                // Breathing warm fill: base + hot overlay == lerp(LiveFill, LiveFillHot, pulse).
+                context.fill(path, with: .color(OneDayColors.liveFill))
+                if pulse > 0.001 {
+                    context.fill(path, with: .color(OneDayColors.liveFillHot.opacity(pulse)))
+                }
+
+                // Dashed outline marks the recording state; alpha breathes 0.72 → 1.0.
+                let dashRect = rect.insetBy(dx: 1.1, dy: 1.1)
+                let dashPath = dashedRoundedRectPath(dashRect, radius: max(0, CGFloat(10) - 1.1),
+                                                     dash: 7, gap: 5)
+                context.stroke(dashPath,
+                               with: .color(OneDayColors.liveBorder.opacity(0.72 + pulse * 0.28)),
+                               lineWidth: 2)
+
+                // A light band sweeps left → right across the chip with the same phase.
+                if rect.width > 4 && rect.height > 2 {
+                    let bandWidth = rect.width * 0.42
+                    let bandX = rect.minX - bandWidth + (rect.width + bandWidth) * CGFloat(pulse)
+                    var bandCtx = context
+                    bandCtx.clip(to: path)
+                    let bandRect = CGRect(x: bandX, y: rect.minY, width: bandWidth, height: rect.height)
+                    bandCtx.fill(
+                        Path(bandRect),
+                        with: .linearGradient(
+                            Gradient(stops: [
+                                .init(color: Color.white.opacity(0), location: 0),
+                                .init(color: Color.white.opacity(0.34), location: 0.5),
+                                .init(color: Color.white.opacity(0), location: 1),
+                            ]),
+                            startPoint: CGPoint(x: bandRect.minX, y: bandRect.midY),
+                            endPoint: CGPoint(x: bandRect.maxX, y: bandRect.midY)))
+                }
+
+                // Content: pulsing green dot + "进行中" + note + compact duration.
+                if height >= 24 {
+                    let ink = OneDayColors.liveText
+                    let y = CGFloat(y1 + (height >= 44 ? 7 : 3))
+                    let dotRadius = CGFloat(4.0 * (0.86 + pulse * 0.14))
+                    let dotCenter = CGPoint(x: CGFloat(left + 14), y: y + 6.5)
+                    context.fill(Path(ellipseIn: CGRect(x: dotCenter.x - dotRadius,
+                                                        y: dotCenter.y - dotRadius,
+                                                        width: dotRadius * 2, height: dotRadius * 2)),
+                                 with: .color(OneDayColors.liveDot))
+                    let x = CGFloat(left + 24)
+                    if let t = context.resolveText(at: CGPoint(x: x, y: y), text: "进行中",
+                                                   font: .system(size: 12, weight: .bold),
+                                                   color: ink, anchor: .topLeading) {
+                        context.draw(t, at: CGPoint(x: x, y: y), anchor: .topLeading)
+                    }
+                    if height >= 44 && !live.note.isEmpty {
+                        if let t = context.resolveText(at: CGPoint(x: x, y: y + 17), text: live.note,
+                                                       font: .system(size: 11, weight: .regular),
+                                                       color: ink.opacity(0.85), anchor: .topLeading) {
+                            context.draw(t, at: CGPoint(x: x, y: y + 17), anchor: .topLeading)
+                        }
+                    }
+                    if let t = context.resolveText(
+                        at: CGPoint(x: CGFloat(w - 18), y: y),
+                        text: formatCompactDuration(nowMillis - live.startMillis),
+                        font: .system(size: 10.5, weight: .semibold), color: ink.opacity(0.8),
+                        anchor: .topTrailing) {
+                        context.draw(t, at: CGPoint(x: CGFloat(w - 18), y: y), anchor: .topTrailing)
+                    }
+                }
+            }
+        }
+        .allowsHitTesting(false)
     }
 }
 

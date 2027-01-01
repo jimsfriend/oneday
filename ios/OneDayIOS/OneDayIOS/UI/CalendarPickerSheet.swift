@@ -1,124 +1,119 @@
 import SwiftUI
 
-/// Reusable date-range picker (Android CalendarPickerSheet.kt).
+private let PICKER_WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"]
+
+/// 1:1 port of Android ui/calendar/CalendarPickerSheet.kt: a standalone single-date control
+/// shown in a bottom sheet (OneDaySheet maxHeight 0.92). One month per view with weekday
+/// header, day numbers in circles (selected = Primary fill, today = PrimaryContainer) and the
+/// lunar label underneath. Tapping a day picks it and closes.
 struct CalendarPickerSheet: View {
     let title: String
-    @Binding var start: ODDate
-    @Binding var end: ODDate
-    let onApply: () -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var month: ODDate
-    @State private var selectingStart = true
-    @State private var draftStart: ODDate
-    @State private var draftEnd: ODDate
+    let initial: ODDate
+    let today: ODDate
+    let onDismiss: () -> Void
+    let onPick: (ODDate) -> Void
 
-    init(title: String, start: Binding<ODDate>, end: Binding<ODDate>, onApply: @escaping () -> Void) {
+    @State private var month: ODDate
+
+    init(title: String, initial: ODDate, today: ODDate,
+         onDismiss: @escaping () -> Void, onPick: @escaping (ODDate) -> Void) {
         self.title = title
-        self._start = start
-        self._end = end
-        self.onApply = onApply
-        let s = start.wrappedValue
-        _month = State(initialValue: s.monthFirst)
-        _draftStart = State(initialValue: s)
-        _draftEnd = State(initialValue: end.wrappedValue)
+        self.initial = initial
+        self.today = today
+        self.onDismiss = onDismiss
+        self.onPick = onPick
+        _month = State(initialValue: initial.monthFirst)
     }
 
-    private let weekdays = ["一", "二", "三", "四", "五", "六", "日"]
-
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 12) {
-                HStack {
-                    Button { month = month.addingMonths(-1) } label: {
-                        Image(systemName: "chevron.left").font(.system(size: 18, weight: .bold))
-                            .foregroundStyle(OneDayColors.ink).frame(width: 40, height: 40)
-                    }
-                    Spacer()
-                    Text("\(month.year)年\(month.month)月")
-                        .font(.system(size: 16, weight: .heavy))
-                        .foregroundStyle(OneDayColors.ink)
-                    Spacer()
-                    Button { month = month.addingMonths(1) } label: {
-                        Image(systemName: "chevron.right").font(.system(size: 18, weight: .bold))
-                            .foregroundStyle(OneDayColors.ink).frame(width: 40, height: 40)
-                    }
-                }
-                HStack {
-                    DateChip(label: "开始", date: draftStart, active: selectingStart) { selectingStart = true }
-                    DateChip(label: "结束", date: draftEnd, active: !selectingStart) { selectingStart = false }
-                }
+        OneDaySheet(onDismiss: onDismiss, fixedHeightFraction: nil, maxHeightFraction: 0.92) {
+            VStack(alignment: .leading, spacing: 0) {
+                Spacer().frame(height: 16)
+                Text(title)
+                    .font(.system(size: 20, weight: .heavy))
+                    .foregroundStyle(OneDayColors.ink)
+                Spacer().frame(height: 10)
                 HStack(spacing: 0) {
-                    ForEach(weekdays, id: \.self) { w in
-                        Text(w).font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(OneDayColors.muted)
+                    AuxIconButton(icon: "chevron.left", action: { month = month.addingMonths(-1) })
+                    Text("\(month.year)年\(month.month)月")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(OneDayColors.ink)
+                        .frame(maxWidth: .infinity)
+                    AuxIconButton(icon: "chevron.right", action: { month = month.addingMonths(1) })
+                }
+                Spacer().frame(height: 6)
+                HStack(spacing: 0) {
+                    ForEach(PICKER_WEEKDAYS, id: \.self) { day in
+                        Text(day)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(OneDayColors.axisText)
                             .frame(maxWidth: .infinity)
                     }
                 }
-                let firstColumn = month.monthFirst.isoWeekday - 1
-                let days = month.daysInMonth
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 4) {
-                    ForEach(0..<firstColumn, id: \.self) { _ in Color.clear.frame(height: 48) }
-                    ForEach(1...days, id: \.self) { d in
-                        let date = ODDate(year: month.year, month: month.month, day: d)
-                        let inRange = date >= draftStart && date <= draftEnd
-                        let lunar = LunarCalendar.labelFor(date)
-                        Button {
-                            if selectingStart {
-                                draftStart = min(date, draftEnd)
-                            } else {
-                                draftEnd = max(date, draftStart)
+                .padding(.vertical, 6)
+
+                // Always six rows of seven cells so the sheet keeps one fixed height for every
+                // month (a 4-week month would otherwise make the sheet shorter than a 5-week one).
+                let first = month.monthFirst
+                let leading = first.isoWeekday - 1
+                let days = first.daysInMonth
+                ForEach(0..<6, id: \.self) { row in
+                    HStack(spacing: 0) {
+                        ForEach(0..<7, id: \.self) { col in
+                            let offset = row * 7 + col - leading
+                            let dayNum = offset + 1
+                            ZStack {
+                                if offset >= 0 && dayNum <= days {
+                                    let date = ODDate(year: month.year, month: month.month, day: dayNum)
+                                    CalendarPickerDayCell(
+                                        date: date,
+                                        selected: date == initial,
+                                        isToday: date == today,
+                                        onClick: { onPick(date) }
+                                    )
+                                }
                             }
-                        } label: {
-                            VStack(spacing: 2) {
-                                Text("\(d)").font(.system(size: 14, weight: .bold))
-                                Text(lunar.text).font(.system(size: 9))
-                                    .lineLimit(1)
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 48)
-                            .foregroundStyle(inRange ? .white : (lunar.highlight ? OneDayColors.primary : OneDayColors.ink))
-                            .background(inRange ? OneDayColors.primary : OneDayColors.field)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                            .frame(maxWidth: .infinity, minHeight: 54)
                         }
                     }
                 }
-                Spacer()
-                AuxButton(title: "确定", tone: .primary, action: {
-                    start = draftStart
-                    end = draftEnd
-                    onApply()
-                    dismiss()
-                })
+                Spacer().frame(height: 14)
             }
-            .padding(16)
-            .background(OneDayColors.background)
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("取消") { dismiss() }.foregroundStyle(OneDayColors.muted)
-                }
-            }
+            .padding(.horizontal, 18)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .presentationDetents([.large])
     }
 }
 
-private struct DateChip: View {
-    let label: String
+private struct CalendarPickerDayCell: View {
     let date: ODDate
-    let active: Bool
-    let action: () -> Void
+    let selected: Bool
+    let isToday: Bool
+    let onClick: () -> Void
+
     var body: some View {
-        Button(action: action) {
-            VStack(spacing: 2) {
-                Text(label).font(.system(size: 10, weight: .medium)).foregroundStyle(OneDayColors.muted)
-                Text("\(date.year)-\(date.month)-\(date.day)")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(active ? OneDayColors.primary : OneDayColors.ink)
+        let lunar = LunarCalendar.labelFor(date)
+        Button(action: onClick) {
+            VStack(spacing: 0) {
+                Text("\(date.day)")
+                    .font(.system(size: 14, weight: selected || isToday ? .bold : .medium))
+                    .foregroundStyle(selected ? OneDayColors.white
+                                     : (isToday ? OneDayColors.primaryDark : OneDayColors.ink))
+                    .frame(width: 30, height: 30)
+                    .background(selected ? OneDayColors.primary
+                                : (isToday ? OneDayColors.primaryContainer : Color.clear))
+                    .clipShape(Circle())
+                Spacer().frame(height: 2)
+                if !lunar.text.isEmpty {
+                    Text(lunar.text)
+                        .font(.system(size: 9, weight: lunar.highlight ? .semibold : .regular))
+                        .foregroundStyle(lunar.highlight ? OneDayColors.primary : OneDayColors.muted)
+                        .lineLimit(1)
+                }
             }
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .background(active ? OneDayColors.primaryContainer : OneDayColors.field)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
     }
 }
